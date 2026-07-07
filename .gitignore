@@ -1,8 +1,15 @@
+# Mac系统保护文件
 .DS_Store
 .Trash/
 Library/
 .bash_history
+.zsh_history
+# IDE文件
 .vscode/
+.idea/
+# 缓存、大文件
 target/
 build/
 *.log
+*.zip
+*.dmg
