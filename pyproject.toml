@@ -1,0 +1,31 @@
+[project]
+name = "risk-data-tests"
+version = "0.1.0"
+description = "Data accuracy automation for Safurisk risk reports"
+requires-python = ">=3.11"
+dependencies = [
+  "pandas>=2.2.0",
+  "PyYAML>=6.0.1",
+  "python-dotenv>=1.0.1",
+  "playwright>=1.45.0",
+  "pytest>=8.2.0",
+  "pytest-html>=4.1.1",
+  "openpyxl>=3.1.5",
+  "pyotp>=2.9.0",
+  "psycopg[binary]>=3.2.3",
+  "requests>=2.32.0",
+]
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+addopts = "-ra --strict-markers --html=reports/latest.html --self-contained-html"
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+  "e2e: tests that open the Safurisk web UI",
+  "slow: tests that may take longer than unit tests",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

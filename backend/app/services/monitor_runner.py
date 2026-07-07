@@ -1,0 +1,757 @@
+from __future__ import annotations
+
+import asyncio
+from datetime import datetime
+from time import perf_counter
+from typing import Any
+
+import httpx
+from sqlalchemy import desc
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.db.models import ComparisonDetail, Finding, Incident, Monitor, MonitorRun, new_id
+from app.engines.comparator import CompareDetail, compare_keyed_records, compare_time_series
+from app.engines.normalizer import normalize_riskhub_time_decay, normalize_safurisk_time_decay
+from app.services.artifacts import write_json_artifact
+from app.services.auth_state import BrowserStorageState
+from app.services.automation import run_automations_for_run
+from app.services.http_client import ApiClient
+from app.services.incidents import upsert_incident
+from app.services.local_test_reports import write_latest_test_report
+from app.services.reports import create_report_snapshot_for_run
+from app.services.target_resolver import (
+    NO_TRADE_SYMBOL_PLACEHOLDER,
+    NO_TRADE_SYMBOL_SKIP_REASON,
+    resolve_monitor_targets,
+    run_dimension_summary,
+    target_dimensions,
+)
+
+DEFAULT_TIME_DECAY_TARGET_CONCURRENCY = 3
+
+
+class SafuriskSymbolUnavailableError(ValueError):
+    def __init__(self, symbol: str, login: str, start_date: str, end_date: str) -> None:
+        self.symbol = symbol
+        self.login = login
+        self.start_date = start_date
+        self.end_date = end_date
+        self.notice = f"{symbol} is not available"
+        super().__init__(
+            f"Safurisk symbol {symbol} is not available for login={login} "
+            f"between {start_date} and {end_date}"
+        )
+
+
+async def run_monitor(db: Session, monitor: Monitor, trigger: str = "manual") -> MonitorRun:
+    target_resolution = resolve_monitor_targets(monitor)
+    targets = target_resolution.targets
+    run = MonitorRun(
+        id=new_id("run"),
+        monitor_id=monitor.id,
+        status="RUNNING",
+        trigger=_safe_trigger(trigger),
+        started_at=datetime.utcnow(),
+        total_targets=len(targets),
+    )
+    db.add(run)
+    db.commit()
+    db.refresh(run)
+
+    started_clock = perf_counter()
+    target_summaries: list[dict[str, Any]] = []
+    all_details: list[CompareDetail] = []
+
+    try:
+        if not targets:
+            raise ValueError("No enabled targets resolved for monitor")
+
+        target_results = await run_targets(monitor=monitor, run=run, targets=targets)
+        for target, (target_summary, details) in zip(targets, target_results):
+            target_summaries.append(target_summary)
+            all_details.extend(details)
+            save_comparison_details(db, run, monitor, target, details)
+            save_findings(db, run, monitor, target, details)
+
+        status = aggregate_status([item["status"] for item in target_summaries])
+        run.status = status
+        run.pass_targets = sum(1 for item in target_summaries if item["status"] == "PASS")
+        run.warn_targets = sum(1 for item in target_summaries if item["status"] == "WARN")
+        run.fail_targets = sum(1 for item in target_summaries if item["status"] == "FAIL")
+        run.error_targets = sum(1 for item in target_summaries if item["status"] == "ERROR")
+        run.max_abs_diff = _max_or_none(
+            item.get("max_abs_diff") for item in target_summaries if item.get("max_abs_diff") is not None
+        )
+        run.abnormal_points = sum(int(item.get("abnormal_points") or 0) for item in target_summaries)
+        run.missing_points = sum(int(item.get("missing_points") or 0) for item in target_summaries)
+        run.summary = {
+            "targets": target_summaries,
+            "target_resolution": {
+                "stats": target_resolution.stats,
+                "warnings": target_resolution.warnings,
+                "source_count": len((target_resolution.source_config or {}).get("sources") or []),
+                "strategy": (target_resolution.source_config or {}).get("strategy", "legacy_inline"),
+                "target_concurrency": _target_concurrency(monitor),
+            },
+            "dimension_summary": run_dimension_summary(target_summaries),
+            "details_count": len(all_details),
+        }
+        monitor.status = status
+        monitor.updated_at = datetime.utcnow()
+    except Exception as exc:
+        run.status = "ERROR"
+        run.error_message = str(exc)
+        monitor.status = "ERROR"
+    finally:
+        run.finished_at = datetime.utcnow()
+        run.duration_ms = int((perf_counter() - started_clock) * 1000)
+        db.add(run)
+        db.add(monitor)
+        db.commit()
+        db.refresh(run)
+        report = create_report_snapshot_for_run(db, run, monitor)
+        try:
+            local_report = write_latest_test_report(run, monitor, report)
+        except Exception as exc:
+            local_report = {"type": "time_decay_html_report", "error": str(exc)}
+        if local_report:
+            run.summary = {**(run.summary or {}), "local_report": local_report}
+            db.add(run)
+            db.commit()
+        run_automations_for_run(db, run, monitor)
+
+    return run
+
+
+def _safe_trigger(trigger: str) -> str:
+    value = (trigger or "manual").strip() or "manual"
+    return value[:32]
+
+
+async def run_target(
+    monitor: Monitor,
+    run: MonitorRun,
+    target: dict[str, Any],
+) -> tuple[dict[str, Any], list[CompareDetail]]:
+    rule_type = str((monitor.compare_rule or {}).get("type") or monitor.monitor_type)
+    if rule_type == "keyed_balance_reconciliation":
+        return await run_keyed_balance_target(monitor=monitor, run=run, target=target)
+    return await run_time_series_target(monitor=monitor, run=run, target=target)
+
+
+async def run_targets(
+    monitor: Monitor,
+    run: MonitorRun,
+    targets: list[dict[str, Any]],
+) -> list[tuple[dict[str, Any], list[CompareDetail]]]:
+    concurrency = _target_concurrency(monitor)
+    if concurrency <= 1 or len(targets) <= 1:
+        return [await run_target(monitor=monitor, run=run, target=target) for target in targets]
+
+    semaphore = asyncio.Semaphore(concurrency)
+
+    async def worker(target: dict[str, Any]) -> tuple[dict[str, Any], list[CompareDetail]]:
+        async with semaphore:
+            return await run_target(monitor=monitor, run=run, target=target)
+
+    return await asyncio.gather(*(worker(target) for target in targets))
+
+
+def _target_concurrency(monitor: Monitor) -> int:
+    config = ((monitor.schema_definition or {}).get("target_resolution") or {})
+    raw_value = config.get("target_concurrency") or config.get("concurrency") or DEFAULT_TIME_DECAY_TARGET_CONCURRENCY
+    try:
+        value = int(raw_value)
+    except (TypeError, ValueError):
+        value = DEFAULT_TIME_DECAY_TARGET_CONCURRENCY
+    return max(1, min(value, DEFAULT_TIME_DECAY_TARGET_CONCURRENCY))
+
+
+async def run_time_series_target(
+    monitor: Monitor,
+    run: MonitorRun,
+    target: dict[str, Any],
+) -> tuple[dict[str, Any], list[CompareDetail]]:
+    target_id = str(target["target_id"])
+    dimensions = target_dimensions(target)
+    if target.get("skip_time_decay"):
+        return _target_skipped_pass(monitor=monitor, run=run, target=target, dimensions=dimensions)
+
+    try:
+        safurisk_response = await fetch_safurisk(target)
+        riskhub_response = await fetch_riskhub(target)
+        selected_symbol_close_count = safurisk_response.get("_selected_symbol_close_count")
+
+        safurisk_path = write_json_artifact(
+            run.id,
+            target_id,
+            "safurisk_response.redacted.json",
+            safurisk_response,
+        )
+        riskhub_path = write_json_artifact(
+            run.id,
+            target_id,
+            "riskhub_response.redacted.json",
+            riskhub_response,
+        )
+
+        left = normalize_safurisk_time_decay(safurisk_response, target)
+        right = normalize_riskhub_time_decay(riskhub_response, target)
+        result = compare_time_series(left, right, monitor.compare_rule)
+        summary = {
+            **result.summary,
+            "status": result.status,
+            "dimensions": dimensions,
+            "start_date": target.get("start_date"),
+            "end_date": target.get("end_date"),
+            "login": target.get("login"),
+            "symbol": target.get("symbol"),
+            "position": target.get("position"),
+            "selected_symbol_close_count": selected_symbol_close_count,
+            "safurisk_mt": target.get("safurisk_mt"),
+            "riskhub_server_id": target.get("riskhub_server_id"),
+            "search_conditions": {
+                "login": target.get("login"),
+                "symbol": target.get("symbol"),
+                "position": target.get("position"),
+                "safurisk_mt": target.get("safurisk_mt"),
+                "riskhub_server_id": target.get("riskhub_server_id"),
+                "start_date": target.get("start_date"),
+                "end_date": target.get("end_date"),
+                "selected_symbol_close_count": selected_symbol_close_count,
+                "window": (monitor.compare_rule or {}).get("window"),
+                "thresholds": (monitor.compare_rule or {}).get("thresholds"),
+            },
+            "account_source": dimensions.get("account_source"),
+            "account_group": dimensions.get("account_group"),
+            "priority": dimensions.get("priority"),
+            "safurisk_artifact": safurisk_path,
+            "riskhub_artifact": riskhub_path,
+        }
+        write_json_artifact(run.id, target_id, "summary.json", summary)
+        write_json_artifact(run.id, target_id, "details.json", [detail.__dict__ for detail in result.details])
+        return summary, result.details
+    except SafuriskSymbolUnavailableError as exc:
+        return _target_symbol_unavailable_pass(
+            monitor=monitor,
+            run=run,
+            target=target,
+            dimensions=dimensions,
+            exc=exc,
+        )
+    except httpx.HTTPStatusError as exc:
+        status = exc.response.status_code
+        error_type = "auth_error" if status in {401, 403} else "api_error"
+        return _target_error(
+            target=target,
+            error_type=error_type,
+            message=_http_status_error_message(exc),
+        )
+    except Exception as exc:
+        return _target_error(target=target, error_type="run_error", message=str(exc))
+
+
+async def run_keyed_balance_target(
+    monitor: Monitor,
+    run: MonitorRun,
+    target: dict[str, Any],
+) -> tuple[dict[str, Any], list[CompareDetail]]:
+    target_id = str(target["target_id"])
+    dimensions = target_dimensions(target)
+    try:
+        datasets = target.get("datasets") or {}
+        left_records = list(datasets.get("left_records") or [])
+        right_records = list(datasets.get("right_records") or [])
+        if not left_records and not right_records:
+            left_records, right_records = demo_wallet_records(target)
+
+        left_path = write_json_artifact(run.id, target_id, "left_records.redacted.json", left_records)
+        right_path = write_json_artifact(run.id, target_id, "right_records.redacted.json", right_records)
+        result = compare_keyed_records(left_records, right_records, monitor.compare_rule, target_id)
+        summary = {
+            **result.summary,
+            "status": result.status,
+            "dimensions": dimensions,
+            "account_id": dimensions.get("account_id"),
+            "currency": dimensions.get("currency"),
+            "wallet_type": dimensions.get("wallet_type"),
+            "account_source": dimensions.get("account_source"),
+            "account_group": dimensions.get("account_group"),
+            "priority": dimensions.get("priority"),
+            "left_artifact": left_path,
+            "right_artifact": right_path,
+        }
+        write_json_artifact(run.id, target_id, "summary.json", summary)
+        write_json_artifact(run.id, target_id, "details.json", [detail.__dict__ for detail in result.details])
+        return summary, result.details
+    except Exception as exc:
+        return _target_error(target=target, error_type="run_error", message=str(exc))
+
+
+def demo_wallet_records(target: dict[str, Any]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    account_id = str(target.get("account_id") or "unknown")
+    business_time = str(target.get("business_time") or "2026-06-26T00:00:00Z")
+    wallet_type = str(target.get("wallet_type") or "spot")
+    currencies = target.get("currencies") or ["USDT", "GBP", "EUR"]
+    left_records: list[dict[str, Any]] = []
+    right_records: list[dict[str, Any]] = []
+
+    for index, currency in enumerate(currencies):
+        base_available = float(target.get("base_balance") or 1000) + index * 137.25
+        frozen = round(index * 3.5, 6)
+        total = round(base_available + frozen, 6)
+        left_record = {
+            "account_id": account_id,
+            "currency": str(currency),
+            "wallet_type": wallet_type,
+            "business_time": business_time,
+            "available": round(base_available, 6),
+            "frozen": frozen,
+            "total": total,
+        }
+        right_record = dict(left_record)
+        drift = float((target.get("drifts") or {}).get(str(currency), 0))
+        right_record["available"] = round(float(right_record["available"]) + drift, 6)
+        right_record["total"] = round(float(right_record["available"]) + float(right_record["frozen"]), 6)
+        left_records.append(left_record)
+        if str(currency) not in set(target.get("missing_in_right") or []):
+            right_records.append(right_record)
+
+    for extra_currency in target.get("extra_right_currencies") or []:
+        right_records.append(
+            {
+                "account_id": account_id,
+                "currency": str(extra_currency),
+                "wallet_type": wallet_type,
+                "business_time": business_time,
+                "available": 50.0,
+                "frozen": 0.0,
+                "total": 50.0,
+            }
+        )
+    return left_records, right_records
+
+
+async def fetch_safurisk(target: dict[str, Any]) -> dict[str, Any]:
+    storage = BrowserStorageState(settings.safurisk_storage_state_path)
+    client = ApiClient(
+        base_url=settings.safurisk_base_url,
+        web_origin=settings.safurisk_base_url,
+        storage_state=storage,
+    )
+    symbols = await fetch_safurisk_symbols(client, target)
+    _validate_safurisk_symbol(symbols, target)
+    selected_symbol_close_count = _selected_symbol_close_count(symbols, target)
+    payload = {
+        "mt": int(target["safurisk_mt"]),
+        "login": int(target["login"]),
+        "startDate": f"{target['start_date']} 00:00:00",
+        "endDate": f"{target['end_date']} 23:59:59",
+        "analysisType": int(target["safurisk"]["analysis_type"]),
+        "products": [target["symbol"]],
+        "direction": int(target["safurisk"]["direction"]),
+        "orderType": int(target["safurisk"]["order_type"]),
+        "position": target["safurisk"]["position"],
+    }
+    response = await client.post("/api/reports/client-financials/time-decay", payload)
+    if isinstance(symbols.get("data"), list):
+        response["_symbols"] = symbols["data"]
+    if selected_symbol_close_count is not None:
+        response["_selected_symbol_close_count"] = selected_symbol_close_count
+    return response
+
+
+async def fetch_safurisk_symbols(client: ApiClient, target: dict[str, Any]) -> dict[str, Any]:
+    if target.get("safurisk", {}).get("validate_symbols", True) is False:
+        return {"code": 200, "data": []}
+    return await client.get(
+        "/api/reports/client-financials/time-decay/symbols",
+        {
+            "mt": int(target["safurisk_mt"]),
+            "login": int(target["login"]),
+            "startDate": target["start_date"],
+            "endDate": target["end_date"],
+            "position": target["safurisk"]["position"],
+        },
+    )
+
+
+def _validate_safurisk_symbol(symbols_response: dict[str, Any], target: dict[str, Any]) -> None:
+    code = symbols_response.get("code")
+    if code not in {None, 0, 200, "0", "200"}:
+        message = symbols_response.get("message") or symbols_response.get("msg") or "unknown error"
+        raise ValueError(f"Safurisk symbols API business error code={code}: {message}")
+    symbols = symbols_response.get("data")
+    if not isinstance(symbols, list) or not symbols:
+        return
+    wanted = str(target["symbol"]).upper()
+    available = {str(item.get("symbol")).upper() for item in symbols if isinstance(item, dict)}
+    if wanted not in available:
+        raise SafuriskSymbolUnavailableError(
+            symbol=wanted,
+            login=str(target["login"]),
+            start_date=str(target["start_date"]),
+            end_date=str(target["end_date"]),
+        )
+
+
+def _selected_symbol_close_count(symbols_response: dict[str, Any], target: dict[str, Any]) -> int | None:
+    symbols = symbols_response.get("data")
+    if not isinstance(symbols, list):
+        return None
+    wanted = str(target.get("symbol") or "").upper()
+    for item in symbols:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("symbol") or "").upper() != wanted:
+            continue
+        try:
+            return int(item.get("count"))
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+async def fetch_riskhub(target: dict[str, Any]) -> dict[str, Any]:
+    storage = BrowserStorageState(settings.riskhub_storage_state_path)
+    client = ApiClient(
+        base_url=settings.riskhub_api_base_url,
+        web_origin=settings.riskhub_web_base_url,
+        storage_state=storage,
+    )
+    params = {
+        "start_date": target["start_date"],
+        "end_date": target["end_date"],
+        "login_server": f"{target['login']},{target['riskhub_server_id']}",
+        "symbol": target["symbol"],
+        "mode": target["riskhub"]["mode"],
+        "action": target["riskhub"]["action"],
+        "cmd": target["riskhub"]["cmd"],
+        "position": target["riskhub"]["position"],
+        "time_decay_min": target["riskhub"]["time_decay_min"],
+        "time_decay_max": target["riskhub"]["time_decay_max"],
+        "time_ranges": "",
+    }
+    return await client.get("/api/v1/time-decay/chart", params)
+
+
+def _target_skipped_pass(
+    monitor: Monitor,
+    run: MonitorRun,
+    target: dict[str, Any],
+    dimensions: dict[str, Any],
+) -> tuple[dict[str, Any], list[CompareDetail]]:
+    target_id = str(target["target_id"])
+    reason = str(target.get("skip_reason") or dimensions.get("skip_reason") or NO_TRADE_SYMBOL_SKIP_REASON)
+    summary_dimensions = dict(dimensions)
+    if target.get("symbol") == NO_TRADE_SYMBOL_PLACEHOLDER:
+        summary_dimensions.pop("symbol", None)
+    summary_dimensions["skip_reason"] = reason
+    summary_dimensions["overview_symbol_missing"] = True
+
+    summary = {
+        "target_id": target_id,
+        "login": target.get("login"),
+        "symbol": None,
+        "target_symbol": target.get("symbol"),
+        "start_date": target.get("start_date"),
+        "end_date": target.get("end_date"),
+        "position": target.get("position"),
+        "safurisk_mt": target.get("safurisk_mt"),
+        "riskhub_server_id": target.get("riskhub_server_id"),
+        "status": "PASS",
+        "skip_time_decay": True,
+        "skip_reason": reason,
+        "no_trade_symbol": True,
+        "max_abs_diff": None,
+        "avg_abs_diff": None,
+        "p95_abs_diff": None,
+        "compared_points": 0,
+        "common_points": 0,
+        "missing_points": 0,
+        "abnormal_points": 0,
+        "count_mismatch": False,
+        "dimensions": summary_dimensions,
+        "search_conditions": {
+            "login": target.get("login"),
+            "symbol": None,
+            "position": target.get("position"),
+            "safurisk_mt": target.get("safurisk_mt"),
+            "riskhub_server_id": target.get("riskhub_server_id"),
+            "start_date": target.get("start_date"),
+            "end_date": target.get("end_date"),
+            "window": (monitor.compare_rule or {}).get("window"),
+            "thresholds": (monitor.compare_rule or {}).get("thresholds"),
+        },
+        "account_source": summary_dimensions.get("account_source"),
+        "account_group": summary_dimensions.get("account_group"),
+        "priority": summary_dimensions.get("priority"),
+    }
+    write_json_artifact(run.id, target_id, "summary.json", summary)
+    write_json_artifact(run.id, target_id, "details.json", [])
+    return summary, []
+
+
+def _target_symbol_unavailable_pass(
+    monitor: Monitor,
+    run: MonitorRun,
+    target: dict[str, Any],
+    dimensions: dict[str, Any],
+    exc: SafuriskSymbolUnavailableError,
+) -> tuple[dict[str, Any], list[CompareDetail]]:
+    target_id = str(target["target_id"])
+    summary_dimensions = dict(dimensions)
+    summary_dimensions["symbol_unavailable"] = True
+    summary_dimensions["notice"] = exc.notice
+
+    summary = {
+        "target_id": target_id,
+        "login": target.get("login"),
+        "symbol": target.get("symbol"),
+        "start_date": target.get("start_date"),
+        "end_date": target.get("end_date"),
+        "position": target.get("position"),
+        "safurisk_mt": target.get("safurisk_mt"),
+        "riskhub_server_id": target.get("riskhub_server_id"),
+        "status": "PASS",
+        "notice": exc.notice,
+        "symbol_unavailable": True,
+        "unavailable_symbol": exc.symbol,
+        "max_abs_diff": None,
+        "avg_abs_diff": None,
+        "p95_abs_diff": None,
+        "compared_points": 0,
+        "common_points": 0,
+        "missing_points": 0,
+        "abnormal_points": 0,
+        "count_mismatch": False,
+        "dimensions": summary_dimensions,
+        "search_conditions": {
+            "login": target.get("login"),
+            "symbol": target.get("symbol"),
+            "position": target.get("position"),
+            "safurisk_mt": target.get("safurisk_mt"),
+            "riskhub_server_id": target.get("riskhub_server_id"),
+            "start_date": target.get("start_date"),
+            "end_date": target.get("end_date"),
+            "window": (monitor.compare_rule or {}).get("window"),
+            "thresholds": (monitor.compare_rule or {}).get("thresholds"),
+        },
+        "account_source": summary_dimensions.get("account_source"),
+        "account_group": summary_dimensions.get("account_group"),
+        "priority": summary_dimensions.get("priority"),
+    }
+    write_json_artifact(run.id, target_id, "summary.json", summary)
+    write_json_artifact(run.id, target_id, "details.json", [])
+    return summary, []
+
+
+def _target_error(target: dict[str, Any], error_type: str, message: str) -> tuple[dict[str, Any], list[CompareDetail]]:
+    target_id = str(target["target_id"])
+    dimensions = target_dimensions(target)
+    return (
+        {
+            "target_id": target_id,
+            "login": target.get("login"),
+            "symbol": target.get("symbol"),
+            "start_date": target.get("start_date"),
+            "end_date": target.get("end_date"),
+            "safurisk_mt": target.get("safurisk_mt"),
+            "riskhub_server_id": target.get("riskhub_server_id"),
+            "status": "ERROR",
+            "error_type": error_type,
+            "error_message": message,
+            "dimensions": dimensions,
+            "search_conditions": {
+                "login": target.get("login"),
+                "symbol": target.get("symbol"),
+                "position": target.get("position"),
+                "safurisk_mt": target.get("safurisk_mt"),
+                "riskhub_server_id": target.get("riskhub_server_id"),
+                "start_date": target.get("start_date"),
+                "end_date": target.get("end_date"),
+            },
+            "account_source": dimensions.get("account_source"),
+            "account_group": dimensions.get("account_group"),
+            "priority": dimensions.get("priority"),
+        },
+        [
+            CompareDetail(
+                target_id=target_id,
+                time=-999999,
+                left_value=None,
+                right_value=None,
+                diff=None,
+                abs_diff=None,
+                status=error_type,
+                severity="P1",
+                flags=[error_type],
+            )
+        ],
+    )
+
+
+def _http_status_error_message(exc: httpx.HTTPStatusError) -> str:
+    status = exc.response.status_code
+    body = exc.response.text[:300]
+    request_url = str(exc.request.url)
+    if status in {401, 403} and "sigmarisk.com.au" in request_url:
+        return (
+            "RiskHub 登录态无效或已过期，请重新登录 RiskHub 并刷新 .auth/riskhub.json。"
+            f"原始错误：HTTP {status}: {body}"
+        )
+    if status in {401, 403} and "safurisk.com" in request_url:
+        return (
+            "Safurisk 登录态无效或已过期，请刷新 .auth/safurisk-prod.json。"
+            f"原始错误：HTTP {status}: {body}"
+        )
+    return f"HTTP {status}: {body}"
+
+
+def save_findings(
+    db: Session,
+    run: MonitorRun,
+    monitor: Monitor,
+    target: dict[str, Any],
+    details: list[CompareDetail],
+) -> None:
+    for detail in details:
+        if detail.status == "normal":
+            continue
+        title = finding_title(detail)
+        db.add(
+            Finding(
+                id=new_id("finding"),
+                run_id=run.id,
+                monitor_id=monitor.id,
+                target_id=str(target["target_id"]),
+                severity=detail.severity,
+                status="open",
+                finding_type=detail.status,
+                title=title,
+                message=f"{target['target_id']} {title}",
+                time_value=None if detail.time == -999999 else detail.time,
+                left_value=detail.left_value,
+                right_value=detail.right_value,
+                diff=detail.diff,
+                abs_diff=detail.abs_diff,
+                flags=detail.flags,
+                metadata_json={
+                    "login": target.get("login"),
+                    "symbol": target.get("symbol"),
+                    "safurisk_mt": target.get("safurisk_mt"),
+                    "riskhub_server_id": target.get("riskhub_server_id"),
+                    "dimensions": target_dimensions(target),
+                },
+            )
+        )
+    db.commit()
+
+
+def save_comparison_details(
+    db: Session,
+    run: MonitorRun,
+    monitor: Monitor,
+    target: dict[str, Any],
+    details: list[CompareDetail],
+) -> None:
+    for detail in details:
+        db.add(
+            ComparisonDetail(
+                id=new_id("detail"),
+                run_id=run.id,
+                monitor_id=monitor.id,
+                target_id=str(target["target_id"]),
+                time_value=None if detail.time == -999999 else detail.time,
+                left_value=detail.left_value,
+                right_value=detail.right_value,
+                diff=detail.diff,
+                abs_diff=detail.abs_diff,
+                status=detail.status,
+                severity=detail.severity,
+                flags=detail.flags,
+            )
+        )
+    db.commit()
+
+
+def finding_title(detail: CompareDetail) -> str:
+    if detail.status == "abnormal":
+        context = _detail_context(detail)
+        prefix = f"{context} " if context else ""
+        if detail.time == -999999:
+            return f"{prefix}abs diff {detail.abs_diff:.4f} exceeds threshold"
+        return f"time={detail.time} {prefix}abs diff {detail.abs_diff:.4f} exceeds threshold"
+    if detail.status.startswith("missing"):
+        context = _detail_context(detail)
+        prefix = f"{context} " if context else ""
+        if detail.time == -999999:
+            return f"{prefix}{detail.status}"
+        return f"time={detail.time} {prefix}{detail.status}"
+    if detail.status == "count_mismatch":
+        return "trade count mismatch"
+    return detail.status
+
+
+def _detail_context(detail: CompareDetail) -> str:
+    useful_flags = [flag for flag in detail.flags if flag.startswith("field:") or flag.startswith("key:")]
+    return " ".join(useful_flags)
+
+
+def create_incident_if_needed(db: Session, run: MonitorRun, monitor: Monitor) -> None:
+    if run.status == "PASS":
+        return
+    severity = "P2" if run.status == "FAIL" else "P3"
+    if run.status == "ERROR":
+        severity = "P1"
+    upsert_incident(
+        db,
+        monitor_id=monitor.id,
+        run_id=run.id,
+        target_id=None,
+        severity=severity,
+        title=f"{monitor.title} {run.status}",
+        message=(
+            f"targets={run.total_targets}, fail={run.fail_targets}, warn={run.warn_targets}, "
+            f"error={run.error_targets}, max_abs_diff={run.max_abs_diff}"
+        ),
+        dedup_key=f"{monitor.id}:{run.status}",
+    )
+
+
+def create_run_error_incident(db: Session, run: MonitorRun, monitor: Monitor, error_message: str) -> None:
+    upsert_incident(
+        db,
+        monitor_id=monitor.id,
+        run_id=run.id,
+        target_id=None,
+        severity="P1",
+        title=f"{monitor.title} run error",
+        message=error_message,
+        dedup_key=f"{monitor.id}:run_error",
+    )
+
+
+def aggregate_status(statuses: list[str]) -> str:
+    if statuses and all(status == "ERROR" for status in statuses):
+        return "ERROR"
+    if any(status in {"FAIL", "ERROR"} for status in statuses):
+        return "FAIL"
+    if any(status == "WARN" for status in statuses):
+        return "WARN"
+    return "PASS"
+
+
+def _max_or_none(values: Any) -> float | None:
+    values = list(values)
+    return max(values) if values else None
+
+
+def latest_run_for_monitor(db: Session, monitor_id: str) -> MonitorRun | None:
+    return (
+        db.query(MonitorRun)
+        .filter(MonitorRun.monitor_id == monitor_id)
+        .order_by(desc(MonitorRun.started_at))
+        .first()
+    )

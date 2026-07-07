@@ -1,0 +1,82 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: monitor
+      POSTGRES_USER: monitor
+      POSTGRES_PASSWORD: monitor
+    ports:
+      - "5433:5432"
+    volumes:
+      - monitor_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U monitor -d monitor"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    dns:
+      - 1.1.1.1
+      - 8.8.8.8
+    extra_hosts:
+      - "mercury-test.mohicanstech.com:108.138.246.115"
+    environment:
+      DATABASE_URL: postgresql+psycopg://monitor:monitor@postgres:5432/monitor
+      SAFURISK_BASE_URL: https://safurisk.com
+      SAFURISK_STORAGE_STATE_PATH: /app/.auth/safurisk-prod.json
+      SAFURISK_TEST_BASE_URL: ${SAFURISK_TEST_BASE_URL:-https://mercury-test.mohicanstech.com}
+      SAFURISK_TEST_STORAGE_STATE_PATH: /app/.auth/storage.json
+      RISKHUB_WEB_BASE_URL: https://riskhub-mh.sigmarisk.com.au
+      RISKHUB_API_BASE_URL: https://api-mh.sigmarisk.com.au
+      RISKHUB_STORAGE_STATE_PATH: /app/.auth/riskhub.json
+      RISKHUB_USER: ${RISKHUB_USER:-}
+      RISKHUB_PASSWORD: ${RISKHUB_PASSWORD:-}
+      RISKHUB_BROKER: ${RISKHUB_BROKER:-086b901d2640f43cb4c80e043169132ac419b7fc36beca4de9ff66e7b048c422}
+      SAFU_TEST_DB_HOST: ${SAFU_TEST_DB_HOST:-}
+      SAFU_TEST_DB_PORT: ${SAFU_TEST_DB_PORT:-5432}
+      SAFU_TEST_DB_NAME: ${SAFU_TEST_DB_NAME:-postgres}
+      SAFU_TEST_DB_USER: ${SAFU_TEST_DB_USER:-}
+      SAFU_TEST_DB_PASSWORD: ${SAFU_TEST_DB_PASSWORD:-}
+      CRM_DB_HOST: ${CRM_DB_HOST:-}
+      CRM_DB_PORT: ${CRM_DB_PORT:-5432}
+      CRM_DB_NAME: ${CRM_DB_NAME:-crm}
+      CRM_DB_USER: ${CRM_DB_USER:-}
+      CRM_DB_PASSWORD: ${CRM_DB_PASSWORD:-}
+      MT_DB_HOST: ${MT_DB_HOST:-}
+      MT_DB_PORT: ${MT_DB_PORT:-3306}
+      MT_DB_USER: ${MT_DB_USER:-}
+      MT_DB_PASSWORD: ${MT_DB_PASSWORD:-}
+      MT4_DB_NAME: ${MT4_DB_NAME:-mt4_report}
+      MT5_DB_NAME: ${MT5_DB_NAME:-mt5_report}
+      ALERT_DAILY_MONITORING_PAGE_SIZE: ${ALERT_DAILY_MONITORING_PAGE_SIZE:-50}
+      ARTIFACT_DIR: /app/artifacts
+      HOST_ARTIFACT_DIR: ${HOST_ARTIFACT_DIR:-/Users/gaojia/Desktop/code/risk-data-tests/artifacts}
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./.auth:/app/.auth
+      - ./artifacts:/app/artifacts
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
+      - ./frontend/vite.config.ts:/app/vite.config.ts
+      - ./frontend/tsconfig.json:/app/tsconfig.json
+    depends_on:
+      - backend
+
+volumes:
+  monitor_postgres_data:

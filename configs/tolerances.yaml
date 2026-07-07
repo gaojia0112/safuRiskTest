@@ -1,0 +1,18 @@
+client_financials:
+  keys:
+    - business_date
+    - source
+    - login
+  money_tolerance:
+    equity: "0.01"
+    credit: "0.01"
+    pnl: "0.01"
+    unrealised_eod: "0.01"
+    realised_eod: "0.01"
+    deposit: "0.01"
+    withdraw: "0.01"
+    commission: "0.01"
+    swap: "0.01"
+    rebate: "0.01"
+  number_tolerance:
+    closed_lots: "0.0001"

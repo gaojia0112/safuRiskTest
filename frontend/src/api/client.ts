@@ -1,0 +1,150 @@
+import type {
+  AutomationDefinition,
+  AutomationExecution,
+  AutomationPreview,
+  ActiveTradersRun,
+  CompareRuleDefinition,
+  CompareRulePreview,
+  ComparisonDetail,
+  DashboardSummary,
+  DataSourceDefinition,
+  Finding,
+  Incident,
+  LocalReport,
+  MetricDefinition,
+  MetricProfile,
+  Monitor,
+  MonitorRun,
+  MonitorTargets,
+  ReportSnapshot,
+  SafuAlterRun,
+  SafuTradeRecordsRun,
+  TargetInventoryOverview,
+} from './types';
+
+export type SaveReportResponse = {
+  local_report: LocalReport;
+  local_report_url: string;
+  download_url: string;
+};
+
+async function request<T>(url: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(url, {
+    headers: { 'content-type': 'application/json' },
+    ...init,
+  });
+  if (!response.ok) {
+    const text = await response.text();
+    throw new Error(text || response.statusText);
+  }
+  return response.json() as Promise<T>;
+}
+
+export const api = {
+  dashboard: () => request<DashboardSummary>('/api/dashboard/summary'),
+  metrics: () => request<MetricDefinition[]>('/api/catalog/metrics'),
+  metricProfile: (id: string) => request<MetricProfile>(`/api/catalog/metrics/${id}/profile`),
+  saveMetric: (payload: MetricDefinition) =>
+    request<MetricDefinition>('/api/catalog/metrics', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  dataSources: () => request<DataSourceDefinition[]>('/api/catalog/data-sources'),
+  saveDataSource: (payload: DataSourceDefinition) =>
+    request<DataSourceDefinition>('/api/catalog/data-sources', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  compareRules: () => request<CompareRuleDefinition[]>('/api/catalog/compare-rules'),
+  previewCompareRule: (id: string) =>
+    request<CompareRulePreview>(`/api/catalog/compare-rules/${id}/preview`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }),
+  saveCompareRule: (payload: CompareRuleDefinition) =>
+    request<CompareRuleDefinition>('/api/catalog/compare-rules', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  automations: () => request<AutomationDefinition[]>('/api/automations'),
+  saveAutomation: (payload: AutomationDefinition) =>
+    request<AutomationDefinition>('/api/automations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  automationExecutions: () => request<AutomationExecution[]>('/api/automations/executions'),
+  previewAutomation: (id: string, runId?: string) =>
+    request<AutomationPreview>(`/api/automations/${id}/preview`, {
+      method: 'POST',
+      body: JSON.stringify(runId ? { run_id: runId } : {}),
+    }),
+  reports: () => request<ReportSnapshot[]>('/api/reports/snapshots'),
+  generateReport: (runId: string) =>
+    request<ReportSnapshot>(`/api/reports/snapshots/from-run/${runId}`, {
+      method: 'POST',
+    }),
+  monitors: () => request<Monitor[]>('/api/monitors'),
+  saveMonitor: (payload: Monitor) =>
+    request<Monitor>('/api/monitors', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  monitor: (id: string) => request<Monitor>(`/api/monitors/${id}`),
+  monitorTargets: (id: string) => request<MonitorTargets>(`/api/monitors/${id}/targets`),
+  targetOverview: () => request<TargetInventoryOverview>('/api/targets/overview'),
+  runMonitor: (id: string) =>
+    request<MonitorRun>(`/api/monitors/${id}/run`, {
+      method: 'POST',
+      body: JSON.stringify({ trigger: 'manual' }),
+    }),
+  runs: () => request<MonitorRun[]>('/api/runs'),
+  run: (id: string) => request<MonitorRun>(`/api/runs/${id}`),
+  findings: (runId: string) => request<Finding[]>(`/api/runs/${runId}/findings`),
+  details: (runId: string) => request<ComparisonDetail[]>(`/api/runs/${runId}/details`),
+  incidents: () => request<Incident[]>('/api/incidents'),
+  ackIncident: (id: string) => request<Incident>(`/api/incidents/${id}/ack`, { method: 'POST' }),
+  resolveIncident: (id: string) => request<Incident>(`/api/incidents/${id}/resolve`, { method: 'POST' }),
+  suppressIncident: (id: string) => request<Incident>(`/api/incidents/${id}/suppress`, { method: 'POST' }),
+  reopenIncident: (id: string) => request<Incident>(`/api/incidents/${id}/reopen`, { method: 'POST' }),
+  schemaDefinitions: () => request<Array<Record<string, unknown>>>('/api/schema-definitions'),
+  runSafuAlter: (statuses: string[]) =>
+    request<SafuAlterRun>('/api/safu-alter/run', {
+      method: 'POST',
+      body: JSON.stringify({ statuses }),
+    }),
+  saveSafuAlterReport: (payload: SafuAlterRun) =>
+    request<SaveReportResponse>('/api/safu-alter/report/save', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  runSafuTradeRecords: () =>
+    request<SafuTradeRecordsRun>('/api/safu-alter/trade-records/run', {
+      method: 'POST',
+      body: JSON.stringify({ status: 'monitoring' }),
+    }),
+  saveSafuTradeRecordsReport: (payload: SafuTradeRecordsRun) =>
+    request<SaveReportResponse>('/api/safu-alter/trade-records/report/save', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  runActiveTraders: (limit = 100) =>
+    request<ActiveTradersRun>('/api/active-traders/run', {
+      method: 'POST',
+      body: JSON.stringify({ limit }),
+    }),
+  saveActiveTradersReport: (payload: ActiveTradersRun) =>
+    request<SaveReportResponse>('/api/active-traders/report/save', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  saveTimeDecayReport: (runId?: string) =>
+    request<SaveReportResponse>('/api/time-decay/report/save', {
+      method: 'POST',
+      body: JSON.stringify(runId ? { run_id: runId } : {}),
+    }),
+  exportTimeDecayLoginReport: (payload: Record<string, unknown>) =>
+    request<{ filename: string; downloadUrl: string }>('/api/exports/time-decay-login-report', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+};

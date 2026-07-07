@@ -1,0 +1,15 @@
+.venv/
+.env
+.auth/
+.pytest_cache/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+artifacts/
+reports/
+downloads/
+frontend/node_modules/
+frontend/dist/
+backend/artifacts/
+src/*.egg-info/
