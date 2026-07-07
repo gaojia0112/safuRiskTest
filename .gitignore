@@ -1,8 +1,8 @@
 .DS_Store
 .Trash/
 Library/
-*.log
+.bash_history
 .vscode/
 target/
 build/
-.bash_history
+*.log
