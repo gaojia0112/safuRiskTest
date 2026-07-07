@@ -1,0 +1,405 @@
+[
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": -30,
+    "left_value": 30.93549703856204,
+    "right_value": 6.410514345147533,
+    "diff": 24.524982693414508,
+    "abs_diff": 24.524982693414508,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": -25,
+    "left_value": -4.848827715549112,
+    "right_value": -28.51520921551845,
+    "diff": 23.666381499969336,
+    "abs_diff": 23.666381499969336,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": -20,
+    "left_value": 1.8677659913828266,
+    "right_value": -24.042527358402573,
+    "diff": 25.910293349785398,
+    "abs_diff": 25.910293349785398,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": -15,
+    "left_value": 1.0887196187377415,
+    "right_value": -20.479595614858184,
+    "diff": 21.568315233595925,
+    "abs_diff": 21.568315233595925,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": -10,
+    "left_value": 20.647961201368737,
+    "right_value": -1.3675554888242054,
+    "diff": 22.015516690192943,
+    "abs_diff": 22.015516690192943,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": -5,
+    "left_value": 5.513012917876048,
+    "right_value": -17.742015518248834,
+    "diff": 23.25502843612488,
+    "abs_diff": 23.25502843612488,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": -4,
+    "left_value": 12.57908362073336,
+    "right_value": -7.534022249331665,
+    "diff": 20.113105870065027,
+    "abs_diff": 20.113105870065027,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": -3,
+    "left_value": 11.894956956779115,
+    "right_value": -8.40180719520827,
+    "diff": 20.296764151987386,
+    "abs_diff": 20.296764151987386,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": -2,
+    "left_value": 17.0272439289373,
+    "right_value": -4.418861276730315,
+    "diff": 21.446105205667614,
+    "abs_diff": 21.446105205667614,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": -1,
+    "left_value": 17.564970835337494,
+    "right_value": -3.9843527865574586,
+    "diff": 21.549323621894953,
+    "abs_diff": 21.549323621894953,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 0,
+    "left_value": 0.0,
+    "right_value": 0.0,
+    "diff": 0.0,
+    "abs_diff": 0.0,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 1,
+    "left_value": 24.77767981966964,
+    "right_value": 0.8920843330513651,
+    "diff": 23.885595486618275,
+    "abs_diff": 23.885595486618275,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 2,
+    "left_value": 21.71419705304578,
+    "right_value": -0.01853524921207761,
+    "diff": 21.73273230225786,
+    "abs_diff": 21.73273230225786,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 3,
+    "left_value": 11.304850202830979,
+    "right_value": -14.615468557141654,
+    "diff": 25.92031875997263,
+    "abs_diff": 25.92031875997263,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 4,
+    "left_value": -1.486356143211861,
+    "right_value": -26.589577078979463,
+    "diff": 25.103220935767602,
+    "abs_diff": 25.103220935767602,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 5,
+    "left_value": -7.978348574933227,
+    "right_value": -35.47458559847169,
+    "diff": 27.496237023538463,
+    "abs_diff": 27.496237023538463,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 10,
+    "left_value": 15.975882103802219,
+    "right_value": -19.50626144065853,
+    "diff": 35.48214354446075,
+    "abs_diff": 35.48214354446075,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 15,
+    "left_value": 12.316713489431663,
+    "right_value": -31.452332662458804,
+    "diff": 43.769046151890464,
+    "abs_diff": 43.769046151890464,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 20,
+    "left_value": 16.859372196785436,
+    "right_value": -24.365635391923057,
+    "diff": 41.22500758870849,
+    "abs_diff": 41.22500758870849,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 25,
+    "left_value": 23.89677045848053,
+    "right_value": -27.03206359794881,
+    "diff": 50.92883405642934,
+    "abs_diff": 50.92883405642934,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 30,
+    "left_value": 37.52585805606997,
+    "right_value": -15.52873754331442,
+    "diff": 53.05459559938439,
+    "abs_diff": 53.05459559938439,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 40,
+    "left_value": 344.81393224670904,
+    "right_value": 301.55497681052645,
+    "diff": 43.25895543618259,
+    "abs_diff": 43.25895543618259,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 50,
+    "left_value": 453.1938775851823,
+    "right_value": 405.5249988832753,
+    "diff": 47.668878701906976,
+    "abs_diff": 47.668878701906976,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 60,
+    "left_value": 439.97522366686735,
+    "right_value": 396.73077270045275,
+    "diff": 43.244450966414604,
+    "abs_diff": 43.244450966414604,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 80,
+    "left_value": 377.6644366750867,
+    "right_value": 351.6503741265424,
+    "diff": 26.014062548544302,
+    "abs_diff": 26.014062548544302,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 100,
+    "left_value": 417.50108282798874,
+    "right_value": 385.94224092684357,
+    "diff": 31.558841901145172,
+    "abs_diff": 31.558841901145172,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 120,
+    "left_value": 409.45194428752205,
+    "right_value": 385.60030840121806,
+    "diff": 23.851635886303995,
+    "abs_diff": 23.851635886303995,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 150,
+    "left_value": 371.0964064078013,
+    "right_value": 341.02698969036385,
+    "diff": 30.069416717437434,
+    "abs_diff": 30.069416717437434,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 180,
+    "left_value": 415.49637625942165,
+    "right_value": 393.18825742298674,
+    "diff": 22.308118836434915,
+    "abs_diff": 22.308118836434915,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 210,
+    "left_value": 485.841855096044,
+    "right_value": 459.56206695136495,
+    "diff": 26.27978814467906,
+    "abs_diff": 26.27978814467906,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 240,
+    "left_value": 419.10260850017863,
+    "right_value": 392.22805485834743,
+    "diff": 26.8745536418312,
+    "abs_diff": 26.8745536418312,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 270,
+    "left_value": 523.9695631259724,
+    "right_value": 497.5910010834332,
+    "diff": 26.378562042539215,
+    "abs_diff": 26.378562042539215,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 300,
+    "left_value": 590.5418735118909,
+    "right_value": 558.6617286582875,
+    "diff": 31.880144853603383,
+    "abs_diff": 31.880144853603383,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 360,
+    "left_value": 613.9991656104667,
+    "right_value": 588.2069003318078,
+    "diff": 25.792265278658874,
+    "abs_diff": 25.792265278658874,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_9900584_53_4_USDJPY",
+    "time": 420,
+    "left_value": 598.724976850436,
+    "right_value": 571.0922374655166,
+    "diff": 27.63273938491932,
+    "abs_diff": 27.63273938491932,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  }
+]

@@ -1,0 +1,195 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Time Decay Report - run_db1b910cd6a64300</title>
+  <style>
+    body { margin: 0; background: #f6f8fb; color: #172033; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }
+    .page { max-width: 1320px; margin: 0 auto; padding: 28px; }
+    .hero, .panel { background: #fff; border: 1px solid #e5eaf2; border-radius: 10px; box-shadow: 0 10px 30px rgba(15, 23, 42, .05); }
+    .hero { padding: 24px; display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }
+    h1, h2 { margin: 0; }
+    h1 { font-size: 28px; }
+    h2 { font-size: 18px; margin-bottom: 12px; }
+    .muted { color: #667085; font-size: 13px; }
+    .status { display: inline-flex; align-items: center; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 800; }
+    .status-PASS { background: #e9f8ef; color: #16794c; }
+    .status-WARN { background: #fff6df; color: #9a6400; }
+    .status-FAIL, .status-ERROR { background: #ffecec; color: #b42318; }
+    .status-UNKNOWN { background: #eef2f7; color: #475467; }
+    .grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+    .metric { background: #fff; border: 1px solid #e5eaf2; border-radius: 10px; padding: 14px; }
+    .metric span { display: block; color: #667085; font-size: 12px; }
+    .metric strong { display: block; margin-top: 7px; font-size: 22px; }
+    .panel { padding: 18px; margin-top: 16px; }
+    .table-tools { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; color: #667085; font-size: 12px; }
+    .pager { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .pager button { border: 1px solid #d6deeb; background: #fff; color: #344054; border-radius: 7px; padding: 6px 10px; font-weight: 800; cursor: pointer; }
+    .pager button:hover:not(:disabled) { border-color: #1677d2; color: #1677d2; }
+    .pager button.active { background: #1677d2; border-color: #1677d2; color: #fff; }
+    .pager button:disabled { opacity: .45; cursor: not-allowed; }
+    .table-scroll { overflow: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { border-bottom: 1px solid #edf1f7; padding: 10px 8px; text-align: left; vertical-align: top; }
+    th { color: #536074; background: #f8fafc; font-weight: 800; white-space: nowrap; }
+    td.num, th.num { text-align: right; }
+    .flag { display: inline-flex; border-radius: 999px; padding: 4px 8px; font-size: 11px; font-weight: 800; white-space: nowrap; }
+    .flag-single { background: #ebf9f4; color: #24765a; border: 1px solid rgba(40,155,115,.24); }
+    .flag-multi { background: #e8f3ff; color: #1d5f9f; border: 1px solid rgba(43,122,197,.28); }
+    .note { max-width: 260px; color: #667085; }
+    .footer { margin: 20px 0 4px; color: #667085; font-size: 12px; }
+    @media (max-width: 1100px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hero { display: block; } }
+  </style>
+</head>
+<body>
+  <main class="page">
+    <section class="hero">
+      <div>
+        <div class="muted">Allure-style Local HTML Report</div>
+        <h1>Time Decay Report</h1>
+        <p class="muted">Run: run_db1b910cd6a64300 · Generated: 2026-07-07T03:27:31</p>
+      </div>
+      <div><span class="status status-FAIL">FAIL</span></div>
+    </section>
+
+    <section class="grid">
+      <div class="metric"><span>Test Cases</span><strong>77</strong></div>
+      <div class="metric"><span>Logins</span><strong>30</strong></div>
+      <div class="metric"><span>Passed</span><strong>51</strong></div>
+      <div class="metric"><span>Warn</span><strong>0</strong></div>
+      <div class="metric"><span>Failed</span><strong>23</strong></div>
+      <div class="metric"><span>Errors</span><strong>3</strong></div>
+    </section>
+
+    <section class="panel">
+      <h2>Overview</h2>
+      <p class="muted">
+        Started: 2026-07-07T03:25:27 · Finished: 2026-07-07T03:27:08 · Duration: 101048ms ·
+        Window: -30s ~ &lt;480s · Threshold: abs diff &lt; 40.0
+      </p>
+      <p class="muted">
+        Max Abs Diff: 1910.8909 · Missing Points: 0 ·
+        Over Threshold Points: 478 · Multi-symbol Logins: 13
+      </p>
+    </section>
+
+    <section class="panel">
+      <h2>Test Cases</h2>
+      <div class="table-tools">
+        <span data-page-info-for="time-decay-cases"></span>
+        <div class="pager" data-pager-for="time-decay-cases"></div>
+      </div>
+      <div class="table-scroll">
+        <table data-paginated-table="time-decay-cases" data-page-size="12">
+          <thead>
+            <tr>
+              <th>测试结果</th><th>Login</th><th>Symbol</th><th>Symbol 标志</th><th class="num">Close</th>
+              <th class="num">Max Abs Diff</th><th class="num">P95</th><th class="num">&gt;=阈值点</th>
+              <th class="num">缺失点</th><th>结论</th><th>提示</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><span class="status status-ERROR">ERROR</span></td><td>5002325</td><td>GBPCHFecn</td><td><span class="flag flag-multi">多 symbol 1/2</span></td><td class="num">-</td><td class="num">-</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>执行错误</td><td class="note">safurisk response has no exact series for symbol=GBPCHFecn</td></tr><tr><td><span class="status status-ERROR">ERROR</span></td><td>5002325</td><td>USDCHFecn</td><td><span class="flag flag-multi">多 symbol 2/2</span></td><td class="num">-</td><td class="num">-</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>执行错误</td><td class="note">safurisk response has no exact series for symbol=USDCHFecn</td></tr><tr><td><span class="status status-ERROR">ERROR</span></td><td>618913</td><td>XAUUSD</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">-</td><td class="num">-</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>执行错误</td><td class="note">safurisk response has no exact series for symbol=XAUUSD</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>617590</td><td>BCHUST</td><td><span class="flag flag-multi">多 symbol 2/11</span></td><td class="num">434</td><td class="num">1910.8909</td><td class="num">-</td><td class="num">34</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>639348</td><td>GBPAUD</td><td><span class="flag flag-multi">多 symbol 9/16</span></td><td class="num">4</td><td class="num">431.2892</td><td class="num">-</td><td class="num">16</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>639348</td><td>USDCHF</td><td><span class="flag flag-multi">多 symbol 15/16</span></td><td class="num">1</td><td class="num">423.3992</td><td class="num">-</td><td class="num">34</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>617590</td><td>ETHUST</td><td><span class="flag flag-multi">多 symbol 5/11</span></td><td class="num">469</td><td class="num">348.8588</td><td class="num">-</td><td class="num">34</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>7702813</td><td>BTCUST</td><td><span class="flag flag-multi">多 symbol 1/2</span></td><td class="num">50</td><td class="num">305.7846</td><td class="num">-</td><td class="num">34</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>637917</td><td>U30USD</td><td><span class="flag flag-multi">多 symbol 4/5</span></td><td class="num">8</td><td class="num">237.9652</td><td class="num">-</td><td class="num">12</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>639348</td><td>EURCAD</td><td><span class="flag flag-multi">多 symbol 6/16</span></td><td class="num">3</td><td class="num">166.5808</td><td class="num">-</td><td class="num">34</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>617590</td><td>BTCUST</td><td><span class="flag flag-multi">多 symbol 3/11</span></td><td class="num">415</td><td class="num">159.8846</td><td class="num">-</td><td class="num">34</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>3300873</td><td>XAUUSDcent</td><td><span class="flag flag-multi">多 symbol 4/4</span></td><td class="num">59</td><td class="num">143.6672</td><td class="num">-</td><td class="num">9</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>617590</td><td>ChinaA50</td><td><span class="flag flag-multi">多 symbol 4/11</span></td><td class="num">241</td><td class="num">127.142</td><td class="num">-</td><td class="num">34</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>617590</td><td>USOUSD</td><td><span class="flag flag-multi">多 symbol 10/11</span></td><td class="num">826</td><td class="num">115.5778</td><td class="num">-</td><td class="num">34</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>6009468</td><td>XAUUSDecn</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">48</td><td class="num">103.6703</td><td class="num">-</td><td class="num">9</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>617590</td><td>H33HKD</td><td><span class="flag flag-multi">多 symbol 6/11</span></td><td class="num">2</td><td class="num">101.1778</td><td class="num">-</td><td class="num">7</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>611484</td><td>USOUSD</td><td><span class="flag flag-multi">多 symbol 2/3</span></td><td class="num">26</td><td class="num">99.2905</td><td class="num">-</td><td class="num">34</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>617590</td><td>100GBP</td><td><span class="flag flag-multi">多 symbol 1/11</span></td><td class="num">22</td><td class="num">89.395</td><td class="num">-</td><td class="num">34</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>639348</td><td>GBPJPY</td><td><span class="flag flag-multi">多 symbol 10/16</span></td><td class="num">4</td><td class="num">88.2861</td><td class="num">-</td><td class="num">6</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>6002239</td><td>USDCHFecn</td><td><span class="flag flag-multi">多 symbol 2/2</span></td><td class="num">1</td><td class="num">61.7753</td><td class="num">-</td><td class="num">34</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>611484</td><td>USDJPY</td><td><span class="flag flag-multi">多 symbol 1/3</span></td><td class="num">10</td><td class="num">56.6445</td><td class="num">-</td><td class="num">34</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>9900584</td><td>USDJPY</td><td><span class="flag flag-multi">多 symbol 2/2</span></td><td class="num">25</td><td class="num">53.0546</td><td class="num">-</td><td class="num">7</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>639348</td><td>EURUSD</td><td><span class="flag flag-multi">多 symbol 8/16</span></td><td class="num">2</td><td class="num">51.1109</td><td class="num">-</td><td class="num">1</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>6009375</td><td>XAUUSDecn</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">14</td><td class="num">43.5076</td><td class="num">-</td><td class="num">1</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>6002456</td><td>XAUUSDecn</td><td><span class="flag flag-multi">多 symbol 3/3</span></td><td class="num">1</td><td class="num">43.199</td><td class="num">-</td><td class="num">1</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-FAIL">FAIL</span></td><td>3300873</td><td>GBPNZDcent</td><td><span class="flag flag-multi">多 symbol 3/4</span></td><td class="num">28</td><td class="num">41.4704</td><td class="num">-</td><td class="num">1</td><td class="num">0</td><td>达到/超过阈值</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>3303659</td><td>XAUUSDcent</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">36</td><td class="num">39.474</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>638580</td><td>GBPCAD</td><td><span class="flag flag-multi">多 symbol 3/4</span></td><td class="num">2</td><td class="num">36.9745</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>410969</td><td>GBPJPY</td><td><span class="flag flag-multi">多 symbol 1/2</span></td><td class="num">26</td><td class="num">35.2469</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>639348</td><td>GBPNZD</td><td><span class="flag flag-multi">多 symbol 11/16</span></td><td class="num">2</td><td class="num">29.9227</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>410969</td><td>XAUUSD</td><td><span class="flag flag-multi">多 symbol 2/2</span></td><td class="num">204</td><td class="num">28.984</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>3300873</td><td>EURNZDcent</td><td><span class="flag flag-multi">多 symbol 1/4</span></td><td class="num">33</td><td class="num">26.473</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>3300873</td><td>GBPAUDcent</td><td><span class="flag flag-multi">多 symbol 2/4</span></td><td class="num">16</td><td class="num">24.4313</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>638580</td><td>AUDUSD</td><td><span class="flag flag-multi">多 symbol 1/4</span></td><td class="num">1</td><td class="num">23.0461</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>639348</td><td>AUDJPY</td><td><span class="flag flag-multi">多 symbol 2/16</span></td><td class="num">2</td><td class="num">22.3213</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>638580</td><td>EURJPY</td><td><span class="flag flag-multi">多 symbol 2/4</span></td><td class="num">2</td><td class="num">21.6754</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>639348</td><td>EURAUD</td><td><span class="flag flag-multi">多 symbol 5/16</span></td><td class="num">2</td><td class="num">20.249</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>6002456</td><td>USDJPYecn</td><td><span class="flag flag-multi">多 symbol 2/3</span></td><td class="num">1</td><td class="num">19.8821</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>639348</td><td>USDCAD</td><td><span class="flag flag-multi">多 symbol 14/16</span></td><td class="num">5</td><td class="num">19.3163</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>8004224</td><td>XAUUSDcent</td><td><span class="flag flag-multi">多 symbol 4/4</span></td><td class="num">59</td><td class="num">18.9475</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>639348</td><td>CHFJPY</td><td><span class="flag flag-multi">多 symbol 4/16</span></td><td class="num">2</td><td class="num">18.6951</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>6002239</td><td>GBPJPYecn</td><td><span class="flag flag-multi">多 symbol 1/2</span></td><td class="num">1</td><td class="num">18.5822</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>637917</td><td>NZDCAD</td><td><span class="flag flag-multi">多 symbol 3/5</span></td><td class="num">5</td><td class="num">17.7397</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>638580</td><td>USDCAD</td><td><span class="flag flag-multi">多 symbol 4/4</span></td><td class="num">1</td><td class="num">17.6504</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>639348</td><td>NZDUSD</td><td><span class="flag flag-multi">多 symbol 13/16</span></td><td class="num">2</td><td class="num">17.5543</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>8004224</td><td>GBPNZDcent</td><td><span class="flag flag-multi">多 symbol 3/4</span></td><td class="num">28</td><td class="num">16.4126</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>617590</td><td>SPXUSD</td><td><span class="flag flag-multi">多 symbol 8/11</span></td><td class="num">34</td><td class="num">16.3267</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>639348</td><td>EURJPY</td><td><span class="flag flag-multi">多 symbol 7/16</span></td><td class="num">2</td><td class="num">16.1948</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>617590</td><td>U30USD</td><td><span class="flag flag-multi">多 symbol 9/11</span></td><td class="num">34</td><td class="num">15.1052</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>633723</td><td>XAUUSD</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">68</td><td class="num">14.2206</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>639348</td><td>XAUUSD</td><td><span class="flag flag-multi">多 symbol 16/16</span></td><td class="num">165</td><td class="num">14.0209</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>8004224</td><td>GBPAUDcent</td><td><span class="flag flag-multi">多 symbol 2/4</span></td><td class="num">16</td><td class="num">13.8389</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>6004981</td><td>XAUUSDecn</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">13</td><td class="num">13.5805</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>639348</td><td>AUDCAD</td><td><span class="flag flag-multi">多 symbol 1/16</span></td><td class="num">1</td><td class="num">13.5378</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>639348</td><td>CADJPY</td><td><span class="flag flag-multi">多 symbol 3/16</span></td><td class="num">3</td><td class="num">13.161</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>6002456</td><td>EURUSDecn</td><td><span class="flag flag-multi">多 symbol 1/3</span></td><td class="num">1</td><td class="num">13.1081</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>637535</td><td>XAUUSD</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">4</td><td class="num">10.7832</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>8004224</td><td>EURNZDcent</td><td><span class="flag flag-multi">多 symbol 1/4</span></td><td class="num">33</td><td class="num">10.644</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>639348</td><td>GBPUSD</td><td><span class="flag flag-multi">多 symbol 12/16</span></td><td class="num">4</td><td class="num">10.0429</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>637917</td><td>AUDCAD</td><td><span class="flag flag-multi">多 symbol 1/5</span></td><td class="num">15</td><td class="num">9.9903</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>611484</td><td>XAUUSD</td><td><span class="flag flag-multi">多 symbol 3/3</span></td><td class="num">20</td><td class="num">9.3571</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>637917</td><td>EURGBP</td><td><span class="flag flag-multi">多 symbol 2/5</span></td><td class="num">4</td><td class="num">8.9275</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>9950073</td><td>XAUUSD</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">422</td><td class="num">8.5854</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>631363</td><td>XAUUSD</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">238</td><td class="num">8.5691</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>628861</td><td>XAUUSD</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">110</td><td class="num">8.1884</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>631265</td><td>XAUUSD</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">66</td><td class="num">7.6253</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>617590</td><td>NASUSD</td><td><span class="flag flag-multi">多 symbol 7/11</span></td><td class="num">68</td><td class="num">7.5305</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>785900</td><td>XAUUSD</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">100</td><td class="num">7.0947</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>637917</td><td>XAUUSD</td><td><span class="flag flag-multi">多 symbol 5/5</span></td><td class="num">582</td><td class="num">6.6209</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>7702813</td><td>XAUUSD</td><td><span class="flag flag-multi">多 symbol 2/2</span></td><td class="num">1572</td><td class="num">4.8287</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>7702922</td><td>XAUUSD</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">920</td><td class="num">4.6001</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>7700248</td><td>XAUUSD</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">2308</td><td class="num">4.4062</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>9900584</td><td>GBPUSD</td><td><span class="flag flag-multi">多 symbol 1/2</span></td><td class="num">44</td><td class="num">4.0055</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>7701503</td><td>XAUUSD</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">382</td><td class="num">2.9325</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>617590</td><td>XAUUSD</td><td><span class="flag flag-multi">多 symbol 11/11</span></td><td class="num">1803</td><td class="num">2.4778</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>7701581</td><td>XAUUSD</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">236</td><td class="num">2.4345</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr><tr><td><span class="status status-PASS">PASS</span></td><td>7001416</td><td>XAUUSDcent</td><td><span class="flag flag-single">单 symbol</span></td><td class="num">938</td><td class="num">1.5873</td><td class="num">-</td><td class="num">0</td><td class="num">0</td><td>通过</td><td class="note">-</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Failure Details</h2>
+      <div class="table-tools">
+        <span data-page-info-for="time-decay-failures"></span>
+        <div class="pager" data-pager-for="time-decay-failures"></div>
+      </div>
+      <div class="table-scroll">
+        <table data-paginated-table="time-decay-failures" data-page-size="8">
+          <thead>
+            <tr><th>Login</th><th>Symbol</th><th>状态</th><th class="num">Max Abs Diff</th><th class="num">缺失点</th><th>说明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>611484</td><td>USDJPY</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">56.6445</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>611484</td><td>USOUSD</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">99.2905</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>6009468</td><td>XAUUSDecn</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">103.6703</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>5002325</td><td>GBPCHFecn</td><td><span class="status status-ERROR">ERROR</span></td><td class="num">-</td><td class="num">0</td><td>safurisk response has no exact series for symbol=GBPCHFecn</td></tr><tr><td>5002325</td><td>USDCHFecn</td><td><span class="status status-ERROR">ERROR</span></td><td class="num">-</td><td class="num">0</td><td>safurisk response has no exact series for symbol=USDCHFecn</td></tr><tr><td>6009375</td><td>XAUUSDecn</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">43.5076</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>9900584</td><td>USDJPY</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">53.0546</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>618913</td><td>XAUUSD</td><td><span class="status status-ERROR">ERROR</span></td><td class="num">-</td><td class="num">0</td><td>safurisk response has no exact series for symbol=XAUUSD</td></tr><tr><td>6002239</td><td>USDCHFecn</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">61.7753</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>6002456</td><td>XAUUSDecn</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">43.199</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>7702813</td><td>BTCUST</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">305.7846</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>639348</td><td>EURCAD</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">166.5808</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>639348</td><td>EURUSD</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">51.1109</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>639348</td><td>GBPAUD</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">431.2892</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>639348</td><td>GBPJPY</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">88.2861</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>639348</td><td>USDCHF</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">423.3992</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>637917</td><td>U30USD</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">237.9652</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>3300873</td><td>GBPNZDcent</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">41.4704</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>3300873</td><td>XAUUSDcent</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">143.6672</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>617590</td><td>100GBP</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">89.395</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>617590</td><td>BCHUST</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">1910.8909</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>617590</td><td>BTCUST</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">159.8846</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>617590</td><td>ChinaA50</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">127.142</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>617590</td><td>ETHUST</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">348.8588</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>617590</td><td>H33HKD</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">101.1778</td><td class="num">0</td><td>达到/超过阈值</td></tr><tr><td>617590</td><td>USOUSD</td><td><span class="status status-FAIL">FAIL</span></td><td class="num">115.5778</td><td class="num">0</td><td>达到/超过阈值</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <div class="footer">Local file generated by safu自动化测试. Latest report is overwritten after every Time Decay run.</div>
+  </main>
+  <script>
+(function () {
+  function setupTable(table) {
+    var id = table.getAttribute('data-paginated-table');
+    var tbody = table.tBodies && table.tBodies[0];
+    if (!id || !tbody) return;
+    var rows = Array.prototype.slice.call(tbody.rows);
+    var pageSize = parseInt(table.getAttribute('data-page-size') || '12', 10);
+    if (!Number.isFinite(pageSize) || pageSize <= 0) pageSize = 12;
+    var pager = document.querySelector('[data-pager-for="' + id + '"]');
+    var info = document.querySelector('[data-page-info-for="' + id + '"]');
+    if (!pager || !info) return;
+    var currentPage = 1;
+    var pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+
+    function button(label, page, disabled, active) {
+      var node = document.createElement('button');
+      node.type = 'button';
+      node.textContent = label;
+      node.disabled = Boolean(disabled);
+      if (active) node.className = 'active';
+      node.addEventListener('click', function () {
+        currentPage = page;
+        render();
+      });
+      return node;
+    }
+
+    function pageNumbers() {
+      var pages = [];
+      var start = Math.max(1, currentPage - 2);
+      var end = Math.min(pageCount, currentPage + 2);
+      if (start > 1) pages.push(1);
+      if (start > 2) pages.push('...');
+      for (var page = start; page <= end; page += 1) pages.push(page);
+      if (end < pageCount - 1) pages.push('...');
+      if (end < pageCount) pages.push(pageCount);
+      return pages;
+    }
+
+    function renderPager() {
+      pager.innerHTML = '';
+      pager.appendChild(button('上一页', Math.max(1, currentPage - 1), currentPage === 1, false));
+      pageNumbers().forEach(function (page) {
+        if (page === '...') {
+          var dot = document.createElement('span');
+          dot.textContent = '...';
+          pager.appendChild(dot);
+          return;
+        }
+        pager.appendChild(button(String(page), page, false, page === currentPage));
+      });
+      pager.appendChild(button('下一页', Math.min(pageCount, currentPage + 1), currentPage === pageCount, false));
+    }
+
+    function render() {
+      pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
+      if (currentPage > pageCount) currentPage = pageCount;
+      var start = (currentPage - 1) * pageSize;
+      var end = start + pageSize;
+      rows.forEach(function (row, index) {
+        row.style.display = index >= start && index < end ? '' : 'none';
+      });
+      var from = rows.length ? start + 1 : 0;
+      var to = Math.min(end, rows.length);
+      info.textContent = '共 ' + rows.length + ' 条，每页 ' + pageSize + ' 条，当前 ' + from + '-' + to + ' 条';
+      renderPager();
+    }
+
+    render();
+  }
+
+  document.querySelectorAll('[data-paginated-table]').forEach(setupTable);
+}());
+</script>
+</body>
+</html>

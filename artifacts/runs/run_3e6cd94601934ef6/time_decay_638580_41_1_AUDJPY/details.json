@@ -1,0 +1,404 @@
+[
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": -30,
+    "left_value": -71.77269587226054,
+    "right_value": -71.75917620465718,
+    "diff": -0.01351966760336154,
+    "abs_diff": 0.01351966760336154,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": -25,
+    "left_value": -44.85672761209395,
+    "right_value": -80.72907323023932,
+    "diff": 35.872345618145374,
+    "abs_diff": 35.872345618145374,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": -20,
+    "left_value": -17.94220814764239,
+    "right_value": -8.969897025582148,
+    "diff": -8.972311122060242,
+    "abs_diff": 8.972311122060242,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": -15,
+    "left_value": -26.913553665627028,
+    "right_value": -17.939794051164295,
+    "diff": -8.973759614462733,
+    "abs_diff": 8.973759614462733,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": -10,
+    "left_value": 0.0,
+    "right_value": 0.0,
+    "diff": 0.0,
+    "abs_diff": 0.0,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": -5,
+    "left_value": 0.0,
+    "right_value": 0.0,
+    "diff": 0.0,
+    "abs_diff": 0.0,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": -4,
+    "left_value": 17.94156432495168,
+    "right_value": 8.969897025582148,
+    "diff": 8.971667299369534,
+    "abs_diff": 8.971667299369534,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": -3,
+    "left_value": -17.94220814764239,
+    "right_value": -17.939794051164295,
+    "diff": -0.0024140964780947627,
+    "abs_diff": 0.0024140964780947627,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": -2,
+    "left_value": 0.0,
+    "right_value": -17.939794051164295,
+    "diff": 17.939794051164295,
+    "abs_diff": 17.939794051164295,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": -1,
+    "left_value": 0.0,
+    "right_value": -17.939794051164295,
+    "diff": 17.939794051164295,
+    "abs_diff": 17.939794051164295,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 0,
+    "left_value": 0.0,
+    "right_value": 0.0,
+    "diff": 0.0,
+    "abs_diff": 0.0,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 1,
+    "left_value": 8.970862638066636,
+    "right_value": 26.90969107674644,
+    "diff": -17.938828438679806,
+    "abs_diff": 17.938828438679806,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 2,
+    "left_value": 62.792658641084266,
+    "right_value": 71.75917620465718,
+    "diff": -8.966517563572914,
+    "abs_diff": 8.966517563572914,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 3,
+    "left_value": 125.57743194147906,
+    "right_value": 71.75917620465718,
+    "diff": 53.81825573682188,
+    "abs_diff": 53.81825573682188,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 4,
+    "left_value": 125.57743194147906,
+    "right_value": 71.75917620465718,
+    "diff": 53.81825573682188,
+    "abs_diff": 53.81825573682188,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 5,
+    "left_value": 125.57743194147906,
+    "right_value": 116.60866133256789,
+    "diff": 8.968770608911171,
+    "abs_diff": 8.968770608911171,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 10,
+    "left_value": 80.73196986006765,
+    "right_value": 98.6688672814036,
+    "diff": -17.936897421335956,
+    "abs_diff": 17.936897421335956,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 15,
+    "left_value": 107.63972982428221,
+    "right_value": 98.6688672814036,
+    "diff": 8.970862542878606,
+    "abs_diff": 8.970862542878606,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 20,
+    "left_value": 125.57743194147906,
+    "right_value": 125.57855835815003,
+    "diff": -0.001126416670970798,
+    "abs_diff": 0.001126416670970798,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 25,
+    "left_value": 107.63972982428221,
+    "right_value": 107.63876430698576,
+    "diff": 0.0009655172964500025,
+    "abs_diff": 0.0009655172964500025,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 30,
+    "left_value": 26.912105064859194,
+    "right_value": 17.939794051164295,
+    "diff": 8.972311013694899,
+    "abs_diff": 8.972311013694899,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 40,
+    "left_value": 80.73196986006765,
+    "right_value": 80.72907323023932,
+    "diff": 0.0028966298283279457,
+    "abs_diff": 0.0028966298283279457,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 50,
+    "left_value": 107.63972982428221,
+    "right_value": 125.57855835815003,
+    "diff": -17.93882853386782,
+    "abs_diff": 17.93882853386782,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 60,
+    "left_value": 107.63972982428221,
+    "right_value": 107.63876430698576,
+    "diff": 0.0009655172964500025,
+    "abs_diff": 0.0009655172964500025,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 80,
+    "left_value": 116.60866133248734,
+    "right_value": 116.60866133256789,
+    "diff": -8.054712452576496e-11,
+    "abs_diff": 8.054712452576496e-11,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 100,
+    "left_value": 107.63972982428221,
+    "right_value": 125.57855835815003,
+    "diff": -17.93882853386782,
+    "abs_diff": 17.93882853386782,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 120,
+    "left_value": 98.67063741227891,
+    "right_value": 98.6688672814036,
+    "diff": 0.0017701308753004241,
+    "abs_diff": 0.0017701308753004241,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 150,
+    "left_value": 8.970862638066636,
+    "right_value": 8.969897025582148,
+    "diff": 0.000965612484488787,
+    "abs_diff": 0.000965612484488787,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 180,
+    "left_value": 8.970862638066636,
+    "right_value": 8.969897025582148,
+    "diff": 0.000965612484488787,
+    "abs_diff": 0.000965612484488787,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 210,
+    "left_value": -53.82855604898603,
+    "right_value": -53.81938215349288,
+    "diff": -0.00917389549314862,
+    "abs_diff": 0.00917389549314862,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 240,
+    "left_value": -26.913553665627028,
+    "right_value": -35.87958810232859,
+    "diff": 8.966034436701563,
+    "abs_diff": 8.966034436701563,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 270,
+    "left_value": -44.85672761209395,
+    "right_value": -62.78927917907502,
+    "diff": 17.93255156698107,
+    "abs_diff": 17.93255156698107,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 300,
+    "left_value": -116.63586283627222,
+    "right_value": -125.57855835815003,
+    "diff": 8.942695521877809,
+    "abs_diff": 8.942695521877809,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 360,
+    "left_value": -161.50305509946506,
+    "right_value": -161.45814646047864,
+    "diff": -0.04490863898641351,
+    "abs_diff": 0.04490863898641351,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 420,
+    "left_value": -215.34899997308952,
+    "right_value": -206.30763158838937,
+    "diff": -9.04136838470015,
+    "abs_diff": 9.04136838470015,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_AUDJPY",
+    "time": 480,
+    "left_value": null,
+    "right_value": -224.24742563955368,
+    "diff": null,
+    "abs_diff": null,
+    "status": "missing_in_safurisk",
+    "severity": "P3",
+    "flags": [
+      "missing_point"
+    ]
+  }
+]

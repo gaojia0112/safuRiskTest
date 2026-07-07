@@ -1,0 +1,458 @@
+[
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": -30,
+    "left_value": -210.4611575363708,
+    "right_value": -260.08124442683044,
+    "diff": 49.620086890459646,
+    "abs_diff": 49.620086890459646,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": -25,
+    "left_value": -210.4611575363708,
+    "right_value": -284.8508867531953,
+    "diff": 74.38972921682452,
+    "abs_diff": 74.38972921682452,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": -20,
+    "left_value": -235.21546975008167,
+    "right_value": -297.2357079163777,
+    "diff": 62.020238166296025,
+    "abs_diff": 62.020238166296025,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": -15,
+    "left_value": -123.81141045957433,
+    "right_value": -198.15713861091848,
+    "diff": 74.34572815134415,
+    "abs_diff": 74.34572815134415,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": -10,
+    "left_value": -123.81141045957433,
+    "right_value": -185.77231744773601,
+    "diff": 61.96090698816168,
+    "abs_diff": 61.96090698816168,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": -5,
+    "left_value": -49.528243480894474,
+    "right_value": -86.69374814227682,
+    "diff": 37.16550466138234,
+    "abs_diff": 37.16550466138234,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": -4,
+    "left_value": -12.382520833672423,
+    "right_value": -86.69374814227682,
+    "diff": 74.3112273086044,
+    "abs_diff": 74.3112273086044,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": -3,
+    "left_value": -49.528243480894474,
+    "right_value": -123.84821163182403,
+    "diff": 74.31996815092955,
+    "abs_diff": 74.31996815092955,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": -2,
+    "left_value": -49.528243480894474,
+    "right_value": -86.69374814227682,
+    "diff": 37.16550466138234,
+    "abs_diff": 37.16550466138234,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": -1,
+    "left_value": -12.382520833672423,
+    "right_value": -74.30892697909442,
+    "diff": 61.926406145422,
+    "abs_diff": 61.926406145422,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "isolated_spike"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 0,
+    "left_value": 0.0,
+    "right_value": 0.0,
+    "diff": 0.0,
+    "abs_diff": 0.0,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 1,
+    "left_value": 148.61417283829414,
+    "right_value": 111.46339046864163,
+    "diff": 37.150782369652504,
+    "abs_diff": 37.150782369652504,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 2,
+    "left_value": 161.00068115668273,
+    "right_value": 99.07856930545924,
+    "diff": 61.92211185122349,
+    "abs_diff": 61.92211185122349,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 3,
+    "left_value": 272.4930638129186,
+    "right_value": 198.15713861091848,
+    "diff": 74.33592520200011,
+    "abs_diff": 74.33592520200011,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 4,
+    "left_value": 272.4930638129186,
+    "right_value": 198.15713861091848,
+    "diff": 74.33592520200011,
+    "abs_diff": 74.33592520200011,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 5,
+    "left_value": 247.71483068688593,
+    "right_value": 198.15713861091848,
+    "diff": 49.55769207596745,
+    "abs_diff": 49.55769207596745,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 10,
+    "left_value": 136.22797131774985,
+    "right_value": 61.924105815912014,
+    "diff": 74.30386550183783,
+    "abs_diff": 74.30386550183783,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 15,
+    "left_value": 297.2725245869373,
+    "right_value": 173.38749628455363,
+    "diff": 123.88502830238369,
+    "abs_diff": 123.88502830238369,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 20,
+    "left_value": 346.83512944375934,
+    "right_value": 284.8508867531953,
+    "diff": 61.98424269056403,
+    "abs_diff": 61.98424269056403,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 25,
+    "left_value": 284.8826407381587,
+    "right_value": 210.54195977410086,
+    "diff": 74.34068096405787,
+    "abs_diff": 74.34068096405787,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 30,
+    "left_value": 247.71483068688593,
+    "right_value": 161.00267512137123,
+    "diff": 86.7121555655147,
+    "abs_diff": 86.7121555655147,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 40,
+    "left_value": 123.84207658392653,
+    "right_value": 61.924105815912014,
+    "diff": 61.91797076801451,
+    "abs_diff": 61.91797076801451,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 50,
+    "left_value": 173.38749628445203,
+    "right_value": 123.84821163182403,
+    "diff": 49.539284652628,
+    "abs_diff": 49.539284652628,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 60,
+    "left_value": 123.84207658392653,
+    "right_value": 74.30892697909442,
+    "diff": 49.533149604832104,
+    "abs_diff": 49.533149604832104,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 80,
+    "left_value": 470.76313181359757,
+    "right_value": 396.31427722183696,
+    "diff": 74.44885459176061,
+    "abs_diff": 74.44885459176061,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 100,
+    "left_value": 346.83512944375934,
+    "right_value": 272.4660655900129,
+    "diff": 74.36906385374647,
+    "abs_diff": 74.36906385374647,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 120,
+    "left_value": 421.188246370357,
+    "right_value": 346.77499256910727,
+    "diff": 74.41325380124971,
+    "abs_diff": 74.41325380124971,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 150,
+    "left_value": 433.581507129271,
+    "right_value": 359.1598137322896,
+    "diff": 74.42169339698142,
+    "abs_diff": 74.42169339698142,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 180,
+    "left_value": 458.3689498395479,
+    "right_value": 383.92945605865447,
+    "diff": 74.43949378089343,
+    "abs_diff": 74.43949378089343,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 210,
+    "left_value": 322.0532131000433,
+    "right_value": 260.08124442683044,
+    "diff": 61.97196867321287,
+    "abs_diff": 61.97196867321287,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 240,
+    "left_value": 346.83512944375934,
+    "right_value": 284.8508867531953,
+    "diff": 61.98424269056403,
+    "abs_diff": 61.98424269056403,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 270,
+    "left_value": 421.188246370357,
+    "right_value": 383.92945605865447,
+    "diff": 37.25879031170251,
+    "abs_diff": 37.25879031170251,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 300,
+    "left_value": 309.66271537038443,
+    "right_value": 247.69642326364806,
+    "diff": 61.966292106736375,
+    "abs_diff": 61.966292106736375,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 360,
+    "left_value": 272.4930638129186,
+    "right_value": 210.54195977410086,
+    "diff": 61.95110403881773,
+    "abs_diff": 61.95110403881773,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 420,
+    "left_value": 210.54978263831694,
+    "right_value": 173.38749628455363,
+    "diff": 37.16228635376331,
+    "abs_diff": 37.16228635376331,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_638580_41_1_USDCHF",
+    "time": 480,
+    "left_value": null,
+    "right_value": 161.00267512137123,
+    "diff": null,
+    "abs_diff": null,
+    "status": "missing_in_safurisk",
+    "severity": "P3",
+    "flags": [
+      "missing_point"
+    ]
+  }
+]

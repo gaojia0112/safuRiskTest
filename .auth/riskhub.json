@@ -1,0 +1,71 @@
+{
+  "cookies": [
+    {
+      "name": "rh_mh_access_token_cookie",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJmcmVzaCI6ZmFsc2UsImlhdCI6MTc4Mjk3MjkwOSwianRpIjoiNTdmZDQwODgtNDI3MC00NDJjLTg0ZWUtNmNhMmI0Nzc0ZjBkIiwidHlwZSI6ImFjY2VzcyIsInN1YiI6InJpc2tjb250cm9sQG1obWFya2V0cy5jb20_MTI4P01IIiwibmJmIjoxNzgyOTcyOTA5LCJjc3JmIjoiYWRiNTc1MTctMWRjZC00ODRiLWJhNTEtNTlmOTA1ZTQ2ZTJlIiwiZXhwIjoxNzgzNTEyOTA5LCJwbGF0Zm9ybSI6InJoIn0.io3Q6GrTNXROZtvB42jNVfknl8ZRqCUdn7qNbZ5l5gc",
+      "domain": ".api-mh.sigmarisk.com.au",
+      "path": "/",
+      "expires": 1814512909,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "rh_mh_refresh_token_cookie",
+      "value": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJmcmVzaCI6ZmFsc2UsImlhdCI6MTc4Mjk3MjkwOSwianRpIjoiNGMwYTUxZjEtMWFlOC00MWI4LTkxODktODgyNTI2NTNiY2YwIiwidHlwZSI6InJlZnJlc2giLCJzdWIiOiJyaXNrY29udHJvbEBtaG1hcmtldHMuY29tPzEyOD9NSCIsIm5iZiI6MTc4Mjk3MjkwOSwiY3NyZiI6ImU3N2E2YWQyLWViNDEtNDNjZC05ZWRiLTUzZjc2MzY1MGQyNCIsImV4cCI6MTc4ODE1NjkwOSwicGxhdGZvcm0iOiJyaCJ9.p9mP53JdlzfBltIL39SiCgBbFtzPyTt7FbGdFsD78E0",
+      "domain": ".api-mh.sigmarisk.com.au",
+      "path": "/api/v1/refresh",
+      "expires": 1814512909,
+      "httpOnly": true,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "rh_mh_csrf_access_token",
+      "value": "adb57517-1dcd-484b-ba51-59f905e46e2e",
+      "domain": ".sigmarisk.com.au",
+      "path": "/",
+      "expires": 1814512909,
+      "httpOnly": false,
+      "secure": true,
+      "sameSite": "Lax"
+    },
+    {
+      "name": "rh_mh_csrf_refresh_token",
+      "value": "e77a6ad2-eb41-43cd-9edb-53f763650d24",
+      "domain": ".sigmarisk.com.au",
+      "path": "/",
+      "expires": 1814512909,
+      "httpOnly": false,
+      "secure": true,
+      "sameSite": "Lax"
+    }
+  ],
+  "origins": [
+    {
+      "origin": "https://riskhub-mh.sigmarisk.com.au",
+      "localStorage": [
+        {
+          "name": "permission",
+          "value": "{\"defaultParams\": {\"workSpace\": {\"server_id\": [1, 2, 3, 4, 5, 6, 7, 8], \"book_id\": [], \"book\": [\"B\", \"S_USC\", \"D\", \"S\", \"D_USC\", \"B_USC\"]}}, \"sideMenu\": [\"showDashboard\", \"showWatchlist\", \"showWorkSpace\", \"showTagPage\", \"showLinkedAccountsPage\", \"showTimeDecay\", \"showAverageSpread\", \"showMarketInsights\"], \"watchlistPage\": [\"showRoutineReview\"], \"loginDetailPage\": [\"showRankings\", \"showAIAnalysis\"], \"tagPage\": [], \"timeDecayPage\": [], \"ibConfig\": [], \"aiChatBot\": [], \"userMenu\": []}"
+        },
+        {
+          "name": "userId",
+          "value": "128"
+        },
+        {
+          "name": "username",
+          "value": "Risk Control"
+        },
+        {
+          "name": "locale",
+          "value": "en"
+        },
+        {
+          "name": "version",
+          "value": "prod"
+        }
+      ]
+    }
+  ]
+}

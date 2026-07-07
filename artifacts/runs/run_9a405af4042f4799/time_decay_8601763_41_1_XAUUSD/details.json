@@ -1,0 +1,448 @@
+[
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": -30,
+    "left_value": 176.82462376821505,
+    "right_value": 188.23325219949834,
+    "diff": -11.40862843128329,
+    "abs_diff": 11.40862843128329,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": -25,
+    "left_value": 174.7954123757526,
+    "right_value": 188.74980887403044,
+    "diff": -13.954396498277845,
+    "abs_diff": 13.954396498277845,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": -20,
+    "left_value": 188.15923981683585,
+    "right_value": 203.2133957609293,
+    "diff": -15.054155944093452,
+    "abs_diff": 15.054155944093452,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": -15,
+    "left_value": 150.38749815871205,
+    "right_value": 176.35244868525996,
+    "diff": -25.96495052654791,
+    "abs_diff": 25.96495052654791,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": -10,
+    "left_value": 128.59367004894926,
+    "right_value": 154.9670023596309,
+    "diff": -26.373332310681633,
+    "abs_diff": 26.373332310681633,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": -5,
+    "left_value": 52.89863246497495,
+    "right_value": 86.98814399120613,
+    "diff": -34.08951152623118,
+    "abs_diff": 34.08951152623118,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": -4,
+    "left_value": 54.14354658241686,
+    "right_value": 92.67026741105929,
+    "diff": -38.526720828642425,
+    "abs_diff": 38.526720828642425,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": -3,
+    "left_value": 64.32750951130552,
+    "right_value": 95.14973944881336,
+    "diff": -30.822229937507842,
+    "abs_diff": 30.822229937507842,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": -2,
+    "left_value": 48.618216811639506,
+    "right_value": 87.91794600536392,
+    "diff": -39.29972919372441,
+    "abs_diff": 39.29972919372441,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": -1,
+    "left_value": 42.44081563805364,
+    "right_value": 72.11131176468159,
+    "diff": -29.670496126627945,
+    "abs_diff": 29.670496126627945,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 0,
+    "left_value": 0.0,
+    "right_value": 0.0,
+    "diff": 0.0,
+    "abs_diff": 0.0,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 1,
+    "left_value": -139.06686187041893,
+    "right_value": -73.97091579299715,
+    "diff": -65.09594607742179,
+    "abs_diff": 65.09594607742179,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 2,
+    "left_value": -204.778342365436,
+    "right_value": -117.15505378388094,
+    "diff": -87.62328858155506,
+    "abs_diff": 87.62328858155506,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 3,
+    "left_value": -232.22213336051968,
+    "right_value": -151.04117163318688,
+    "diff": -81.1809617273328,
+    "abs_diff": 81.1809617273328,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 4,
+    "left_value": -222.97255011539903,
+    "right_value": -156.10342704360153,
+    "diff": -66.8691230717975,
+    "abs_diff": 66.8691230717975,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 5,
+    "left_value": -253.51614451562068,
+    "right_value": -173.35641997297373,
+    "diff": -80.15972454264696,
+    "abs_diff": 80.15972454264696,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 10,
+    "left_value": -484.9912014363348,
+    "right_value": -353.11814271014555,
+    "diff": -131.87305872618924,
+    "abs_diff": 131.87305872618924,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 15,
+    "left_value": -456.85832804849804,
+    "right_value": -329.97640369110735,
+    "diff": -126.88192435739069,
+    "abs_diff": 126.88192435739069,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 20,
+    "left_value": -437.13908492177995,
+    "right_value": -343.8201225685678,
+    "diff": -93.31896235321216,
+    "abs_diff": 93.31896235321216,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 25,
+    "left_value": -513.3752635157483,
+    "right_value": -406.4267915218586,
+    "diff": -106.94847199388971,
+    "abs_diff": 106.94847199388971,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 30,
+    "left_value": -564.8309901854221,
+    "right_value": -466.45067710248895,
+    "diff": -98.38031308293318,
+    "abs_diff": 98.38031308293318,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 40,
+    "left_value": -653.6212255783772,
+    "right_value": -542.7977535983338,
+    "diff": -110.82347198004345,
+    "abs_diff": 110.82347198004345,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 50,
+    "left_value": -708.5393923841735,
+    "right_value": -566.3527379569974,
+    "diff": -142.1866544271761,
+    "abs_diff": 142.1866544271761,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 60,
+    "left_value": -646.7856363830956,
+    "right_value": -501.1632856310463,
+    "diff": -145.62235075204933,
+    "abs_diff": 145.62235075204933,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 80,
+    "left_value": -656.0542769913303,
+    "right_value": -501.98977631029766,
+    "diff": -154.06450068103265,
+    "abs_diff": 154.06450068103265,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 100,
+    "left_value": -662.1190329333542,
+    "right_value": -507.7752110650573,
+    "diff": -154.3438218682969,
+    "abs_diff": 154.3438218682969,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 120,
+    "left_value": -657.9989293604709,
+    "right_value": -519.9659485840149,
+    "diff": -138.03298077645604,
+    "abs_diff": 138.03298077645604,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 150,
+    "left_value": -734.3820789115204,
+    "right_value": -607.1607152450338,
+    "diff": -127.22136366648658,
+    "abs_diff": 127.22136366648658,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 180,
+    "left_value": -809.245512203881,
+    "right_value": -662.225656750156,
+    "diff": -147.01985545372509,
+    "abs_diff": 147.01985545372509,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 210,
+    "left_value": -676.7042609242113,
+    "right_value": -551.2692830606601,
+    "diff": -125.43497786355124,
+    "abs_diff": 125.43497786355124,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 240,
+    "left_value": -721.2842334814624,
+    "right_value": -571.7249273721316,
+    "diff": -149.5593061093308,
+    "abs_diff": 149.5593061093308,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 270,
+    "left_value": -758.7180305415502,
+    "right_value": -584.3289102307149,
+    "diff": -174.38912031083532,
+    "abs_diff": 174.38912031083532,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 300,
+    "left_value": -700.8005073557698,
+    "right_value": -543.2109989379595,
+    "diff": -157.5895084178103,
+    "abs_diff": 157.5895084178103,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 360,
+    "left_value": -729.6128509077977,
+    "right_value": -581.3328815184288,
+    "diff": -148.27996938936883,
+    "abs_diff": 148.27996938936883,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 420,
+    "left_value": -682.8249636622495,
+    "right_value": -530.0904594048441,
+    "diff": -152.73450425740543,
+    "abs_diff": 152.73450425740543,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_8601763_41_1_XAUUSD",
+    "time": 480,
+    "left_value": null,
+    "right_value": -616.6653580564247,
+    "diff": null,
+    "abs_diff": null,
+    "status": "missing_in_safurisk",
+    "severity": "P3",
+    "flags": [
+      "missing_point"
+    ]
+  }
+]

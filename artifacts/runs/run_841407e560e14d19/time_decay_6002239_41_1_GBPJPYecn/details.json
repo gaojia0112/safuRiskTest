@@ -1,0 +1,403 @@
+[
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": -30,
+    "left_value": -4.64565283038617,
+    "right_value": 0.0,
+    "diff": -4.64565283038617,
+    "abs_diff": 4.64565283038617,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": -25,
+    "left_value": 9.291176170035722,
+    "right_value": 0.0,
+    "diff": 9.291176170035722,
+    "abs_diff": 9.291176170035722,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": -20,
+    "left_value": -27.87456445993137,
+    "right_value": -27.87262211692565,
+    "diff": -0.0019423430057194935,
+    "abs_diff": 0.0019423430057194935,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": -15,
+    "left_value": -41.81242944146087,
+    "right_value": 18.581748077950436,
+    "diff": -60.39417751941131,
+    "abs_diff": 60.39417751941131,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "isolated_spike"
+    ]
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": -10,
+    "left_value": 46.4541543949853,
+    "right_value": 41.808933175388475,
+    "diff": 4.645221219596827,
+    "abs_diff": 4.645221219596827,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": -5,
+    "left_value": -37.16643127931399,
+    "right_value": -9.290874038975218,
+    "diff": -27.87555724033877,
+    "abs_diff": 27.87555724033877,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": -4,
+    "left_value": -23.228695801624394,
+    "right_value": 0.0,
+    "diff": -23.228695801624394,
+    "abs_diff": 23.228695801624394,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": -3,
+    "left_value": -9.291348825153307,
+    "right_value": 9.290874038975218,
+    "diff": -18.582222864128525,
+    "abs_diff": 18.582222864128525,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": -2,
+    "left_value": -23.228695801624394,
+    "right_value": -4.645437019487609,
+    "diff": -18.583258782136785,
+    "abs_diff": 18.583258782136785,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": -1,
+    "left_value": -9.291348825153307,
+    "right_value": 0.0,
+    "diff": -9.291348825153307,
+    "abs_diff": 9.291348825153307,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 0,
+    "left_value": 0.0,
+    "right_value": 0.0,
+    "diff": 0.0,
+    "abs_diff": 0.0,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 1,
+    "left_value": 18.58217968963429,
+    "right_value": 13.936311058462826,
+    "diff": 4.645868631171465,
+    "abs_diff": 4.645868631171465,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 2,
+    "left_value": -4.64565283038617,
+    "right_value": -13.936311058462826,
+    "diff": 9.290658228076655,
+    "abs_diff": 9.290658228076655,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 3,
+    "left_value": -18.582870310104795,
+    "right_value": -9.290874038975218,
+    "diff": -9.291996271129577,
+    "abs_diff": 9.291996271129577,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 4,
+    "left_value": 37.1636687974291,
+    "right_value": 23.227185097438046,
+    "diff": 13.93648369999105,
+    "abs_diff": 13.93648369999105,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 5,
+    "left_value": 32.51836126043492,
+    "right_value": 18.581748077950436,
+    "diff": 13.936613182484486,
+    "abs_diff": 13.936613182484486,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 10,
+    "left_value": -13.937087984902996,
+    "right_value": -27.87262211692565,
+    "diff": 13.935534132022655,
+    "abs_diff": 13.935534132022655,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 15,
+    "left_value": -60.3968537885331,
+    "right_value": -60.390681253338904,
+    "diff": -0.006172535194195916,
+    "abs_diff": 0.006172535194195916,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 20,
+    "left_value": -9.291348825153307,
+    "right_value": -27.87262211692565,
+    "diff": 18.581273291772344,
+    "abs_diff": 18.581273291772344,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 25,
+    "left_value": -92.92125852557301,
+    "right_value": -111.4904884677026,
+    "diff": 18.569229942129596,
+    "abs_diff": 18.569229942129596,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 30,
+    "left_value": -83.62835558777114,
+    "right_value": -92.90874038975218,
+    "diff": 9.280384801981043,
+    "abs_diff": 9.280384801981043,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 40,
+    "left_value": -83.62835558777114,
+    "right_value": -92.90874038975218,
+    "diff": 9.280384801981043,
+    "abs_diff": 9.280384801981043,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 50,
+    "left_value": -13.937087984902996,
+    "right_value": -32.51805913641326,
+    "diff": 18.580971151510262,
+    "abs_diff": 18.580971151510262,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 60,
+    "left_value": 37.1636687974291,
+    "right_value": 13.936311058462826,
+    "diff": 23.22735773896627,
+    "abs_diff": 23.22735773896627,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 80,
+    "left_value": 167.2147594894439,
+    "right_value": 157.9448586625787,
+    "diff": 9.26990082686521,
+    "abs_diff": 9.26990082686521,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 100,
+    "left_value": 92.90399301366725,
+    "right_value": 74.32699231180175,
+    "diff": 18.5770007018655,
+    "abs_diff": 18.5770007018655,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 120,
+    "left_value": 143.99383149008492,
+    "right_value": 130.07223654565303,
+    "diff": 13.921594944431888,
+    "abs_diff": 13.921594944431888,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 150,
+    "left_value": 153.28233212094923,
+    "right_value": 148.6539846236035,
+    "diff": 4.628347497345743,
+    "abs_diff": 4.628347497345743,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 180,
+    "left_value": 236.87107246855757,
+    "right_value": 213.69010289642998,
+    "diff": 23.180969572127594,
+    "abs_diff": 23.180969572127594,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 210,
+    "left_value": 236.87107246855757,
+    "right_value": 213.69010289642998,
+    "diff": 23.180969572127594,
+    "abs_diff": 23.180969572127594,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 240,
+    "left_value": 287.9462005034963,
+    "right_value": 264.7899101107937,
+    "diff": 23.1562903927026,
+    "abs_diff": 23.1562903927026,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 270,
+    "left_value": 348.30098778154854,
+    "right_value": 362.3440875200335,
+    "diff": -14.043099738484955,
+    "abs_diff": 14.043099738484955,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 300,
+    "left_value": 274.0171376819892,
+    "right_value": 278.7262211692565,
+    "diff": -4.709083487267321,
+    "abs_diff": 4.709083487267321,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 360,
+    "left_value": 274.0171376819892,
+    "right_value": 278.7262211692565,
+    "diff": -4.709083487267321,
+    "abs_diff": 4.709083487267321,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 420,
+    "left_value": 106.83810311268695,
+    "right_value": 92.90874038975218,
+    "diff": 13.92936272293477,
+    "abs_diff": 13.92936272293477,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_6002239_41_1_GBPJPYecn",
+    "time": 480,
+    "left_value": null,
+    "right_value": 139.36311058462826,
+    "diff": null,
+    "abs_diff": null,
+    "status": "missing_in_safurisk",
+    "severity": "P3",
+    "flags": [
+      "missing_point"
+    ]
+  }
+]

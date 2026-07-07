@@ -1,0 +1,471 @@
+[
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": -30,
+    "left_value": 138.35905590560037,
+    "right_value": 26.58271959809573,
+    "diff": 111.77633630750464,
+    "abs_diff": 111.77633630750464,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": -25,
+    "left_value": 159.48173301806307,
+    "right_value": 44.42199289922041,
+    "diff": 115.05974011884265,
+    "abs_diff": 115.05974011884265,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": -20,
+    "left_value": 158.7303730844512,
+    "right_value": 46.53627714231668,
+    "diff": 112.19409594213452,
+    "abs_diff": 112.19409594213452,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": -15,
+    "left_value": 182.90943611070958,
+    "right_value": 69.8594751989723,
+    "diff": 113.04996091173727,
+    "abs_diff": 113.04996091173727,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": -10,
+    "left_value": 168.33933335476658,
+    "right_value": 54.50889064232551,
+    "diff": 113.83044271244107,
+    "abs_diff": 113.83044271244107,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": -5,
+    "left_value": 147.26570235477004,
+    "right_value": 34.37914274451317,
+    "diff": 112.88655961025688,
+    "abs_diff": 112.88655961025688,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": -4,
+    "left_value": 144.37667011754783,
+    "right_value": 29.754145962740107,
+    "diff": 114.62252415480772,
+    "abs_diff": 114.62252415480772,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": -3,
+    "left_value": 144.26395141399712,
+    "right_value": 28.873194194783316,
+    "diff": 115.39075721921381,
+    "abs_diff": 115.39075721921381,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": -2,
+    "left_value": 136.85796361229342,
+    "right_value": 23.1690314972632,
+    "diff": 113.68893211503021,
+    "abs_diff": 113.68893211503021,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": -1,
+    "left_value": 128.4690159181167,
+    "right_value": 15.747012852227364,
+    "diff": 112.72200306588934,
+    "abs_diff": 112.72200306588934,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 0,
+    "left_value": 0.0,
+    "right_value": 0.0,
+    "diff": 0.0,
+    "abs_diff": 0.0,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 1,
+    "left_value": 112.17272078241577,
+    "right_value": -0.044047588397839066,
+    "diff": 112.21676837081361,
+    "abs_diff": 112.21676837081361,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 2,
+    "left_value": 101.34756223619173,
+    "right_value": -8.611303531777484,
+    "diff": 109.95886576796921,
+    "abs_diff": 109.95886576796921,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 3,
+    "left_value": 89.32905965582177,
+    "right_value": -22.13391316991399,
+    "diff": 111.46297282573576,
+    "abs_diff": 111.46297282573576,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 4,
+    "left_value": 84.39744624684765,
+    "right_value": -27.11129065886977,
+    "diff": 111.50873690571743,
+    "abs_diff": 111.50873690571743,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 5,
+    "left_value": 81.68043738479156,
+    "right_value": -32.176763324621234,
+    "diff": 113.8572007094128,
+    "abs_diff": 113.8572007094128,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 10,
+    "left_value": 76.66632515375451,
+    "right_value": -36.40533181081376,
+    "diff": 113.07165696456828,
+    "abs_diff": 113.07165696456828,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 15,
+    "left_value": 68.68910188802612,
+    "right_value": -46.88865784949938,
+    "diff": 115.5777597375255,
+    "abs_diff": 115.5777597375255,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 20,
+    "left_value": 67.51024331788906,
+    "right_value": -46.55830093651559,
+    "diff": 114.06854425440466,
+    "abs_diff": 114.06854425440466,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 25,
+    "left_value": 56.07054719703923,
+    "right_value": -58.75948292271693,
+    "diff": 114.83003011975616,
+    "abs_diff": 114.83003011975616,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 30,
+    "left_value": 42.270231171473505,
+    "right_value": -69.52911828598852,
+    "diff": 111.79934945746203,
+    "abs_diff": 111.79934945746203,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 40,
+    "left_value": 42.571302265712575,
+    "right_value": -65.76304947797331,
+    "diff": 108.33435174368589,
+    "abs_diff": 108.33435174368589,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 50,
+    "left_value": 56.591620678966954,
+    "right_value": -54.2886527003363,
+    "diff": 110.88027337930325,
+    "abs_diff": 110.88027337930325,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 60,
+    "left_value": 46.67663641435137,
+    "right_value": -66.7761440111236,
+    "diff": 113.45278042547497,
+    "abs_diff": 113.45278042547497,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 80,
+    "left_value": 46.80623529097415,
+    "right_value": -62.39340896553864,
+    "diff": 109.19964425651278,
+    "abs_diff": 109.19964425651278,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 100,
+    "left_value": 71.96262338715783,
+    "right_value": -36.91187907738892,
+    "diff": 108.87450246454675,
+    "abs_diff": 108.87450246454675,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 120,
+    "left_value": 62.24759496425953,
+    "right_value": -47.79163341165509,
+    "diff": 110.03922837591462,
+    "abs_diff": 110.03922837591462,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 150,
+    "left_value": -4.248843477674972,
+    "right_value": -112.23325523769324,
+    "diff": 107.98441176001828,
+    "abs_diff": 107.98441176001828,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 180,
+    "left_value": -14.145846593437756,
+    "right_value": -124.8969369020719,
+    "diff": 110.75109030863415,
+    "abs_diff": 110.75109030863415,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 210,
+    "left_value": -80.09293169306206,
+    "right_value": -192.5540326811522,
+    "diff": 112.46110098809014,
+    "abs_diff": 112.46110098809014,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 240,
+    "left_value": -76.99070884220369,
+    "right_value": -188.78796387313702,
+    "diff": 111.79725503093333,
+    "abs_diff": 111.79725503093333,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 270,
+    "left_value": -101.15579581902745,
+    "right_value": -213.56473234692137,
+    "diff": 112.40893652789393,
+    "abs_diff": 112.40893652789393,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 300,
+    "left_value": -21.723786562890716,
+    "right_value": -136.8118095636873,
+    "diff": 115.08802300079657,
+    "abs_diff": 115.08802300079657,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 360,
+    "left_value": -98.05208552108411,
+    "right_value": -208.3671169159764,
+    "diff": 110.31503139489229,
+    "abs_diff": 110.31503139489229,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_617590_41_1_USOUSD",
+    "time": 420,
+    "left_value": -152.7075360419205,
+    "right_value": -265.2105297433873,
+    "diff": 112.50299370146683,
+    "abs_diff": 112.50299370146683,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  }
+]

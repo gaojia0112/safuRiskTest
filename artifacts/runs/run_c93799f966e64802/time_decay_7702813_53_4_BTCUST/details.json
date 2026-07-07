@@ -1,0 +1,473 @@
+[
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": -30,
+    "left_value": 1376.6940641629546,
+    "right_value": 1084.6620493376706,
+    "diff": 292.032014825284,
+    "abs_diff": 292.032014825284,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": -25,
+    "left_value": 1456.0176672533182,
+    "right_value": 1163.1406362926525,
+    "diff": 292.8770309606657,
+    "abs_diff": 292.8770309606657,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": -20,
+    "left_value": 1423.1242693911215,
+    "right_value": 1130.6590440476782,
+    "diff": 292.4652253434433,
+    "abs_diff": 292.4652253434433,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": -15,
+    "left_value": 1298.529620003286,
+    "right_value": 1000.7071743084134,
+    "diff": 297.8224456948726,
+    "abs_diff": 297.8224456948726,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": -10,
+    "left_value": 934.4792216883484,
+    "right_value": 641.4461011423614,
+    "diff": 293.033120545987,
+    "abs_diff": 293.033120545987,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": -5,
+    "left_value": 908.4789641536795,
+    "right_value": 615.6839589908517,
+    "diff": 292.7950051628278,
+    "abs_diff": 292.7950051628278,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": -4,
+    "left_value": 933.2350773863068,
+    "right_value": 640.1583127942779,
+    "diff": 293.0767645920289,
+    "abs_diff": 293.0767645920289,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": -3,
+    "left_value": 913.492070511923,
+    "right_value": 620.4972273215594,
+    "diff": 292.99484319036355,
+    "abs_diff": 292.99484319036355,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": -2,
+    "left_value": 904.094243816807,
+    "right_value": 610.5136800289924,
+    "diff": 293.5805637878145,
+    "abs_diff": 293.5805637878145,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": -1,
+    "left_value": 686.7925937665955,
+    "right_value": 393.7891013503073,
+    "diff": 293.00349241628817,
+    "abs_diff": 293.00349241628817,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 0,
+    "left_value": 0.0,
+    "right_value": 0.0,
+    "diff": 0.0,
+    "abs_diff": 0.0,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 1,
+    "left_value": 294.2040455951963,
+    "right_value": 1.2877883480833745,
+    "diff": 292.9162572471129,
+    "abs_diff": 292.9162572471129,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 2,
+    "left_value": 330.03191927399115,
+    "right_value": 34.39414919757334,
+    "diff": 295.63777007641784,
+    "abs_diff": 295.63777007641784,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 3,
+    "left_value": 341.82158252319,
+    "right_value": 49.19096482084819,
+    "diff": 292.6306177023418,
+    "abs_diff": 292.6306177023418,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 4,
+    "left_value": 307.00132198634736,
+    "right_value": 14.312301195283059,
+    "diff": 292.6890207910643,
+    "abs_diff": 292.6890207910643,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 5,
+    "left_value": 284.1352050864345,
+    "right_value": -8.708509324167785,
+    "diff": 292.8437144106023,
+    "abs_diff": 292.8437144106023,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 10,
+    "left_value": 336.38460579293206,
+    "right_value": 43.21103674905507,
+    "diff": 293.173569043877,
+    "abs_diff": 293.173569043877,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 15,
+    "left_value": 195.6629505938412,
+    "right_value": -95.3728400362738,
+    "diff": 291.035790630115,
+    "abs_diff": 291.035790630115,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 20,
+    "left_value": 85.36254124765973,
+    "right_value": -206.56252607054196,
+    "diff": 291.9250673182017,
+    "abs_diff": 291.9250673182017,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 25,
+    "left_value": -77.74217093947001,
+    "right_value": -377.87662750468303,
+    "diff": 300.134456565213,
+    "abs_diff": 300.134456565213,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 30,
+    "left_value": 248.66103007088847,
+    "right_value": -43.319414976369046,
+    "diff": 291.9804450472575,
+    "abs_diff": 291.9804450472575,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "sign_reversal",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 40,
+    "left_value": 361.865641818386,
+    "right_value": 70.84110952426973,
+    "diff": 291.0245322941163,
+    "abs_diff": 291.0245322941163,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 50,
+    "left_value": 684.4278859246255,
+    "right_value": 389.54960010537934,
+    "diff": 294.8782858192461,
+    "abs_diff": 294.8782858192461,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 60,
+    "left_value": 672.7714855166005,
+    "right_value": 381.6571150809871,
+    "diff": 291.11437043561335,
+    "abs_diff": 291.11437043561335,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 80,
+    "left_value": 909.6538274039253,
+    "right_value": 617.7750212590269,
+    "diff": 291.8788061448985,
+    "abs_diff": 291.8788061448985,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 100,
+    "left_value": 1089.131064549893,
+    "right_value": 797.019858856612,
+    "diff": 292.1112056932809,
+    "abs_diff": 292.1112056932809,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "single_side_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 120,
+    "left_value": 1352.3812236075692,
+    "right_value": 1059.033786172843,
+    "diff": 293.3474374347261,
+    "abs_diff": 293.3474374347261,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 150,
+    "left_value": 1344.6611333019293,
+    "right_value": 1051.205053046871,
+    "diff": 293.4560802550584,
+    "abs_diff": 293.4560802550584,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 180,
+    "left_value": 1374.9387477621888,
+    "right_value": 1078.4908655706176,
+    "diff": 296.4478821915711,
+    "abs_diff": 296.4478821915711,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 210,
+    "left_value": 1424.4854505223452,
+    "right_value": 1131.385815689666,
+    "diff": 293.09963483267916,
+    "abs_diff": 293.09963483267916,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 240,
+    "left_value": 1862.3072341019454,
+    "right_value": 1567.5763046790946,
+    "diff": 294.73092942285075,
+    "abs_diff": 294.73092942285075,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 270,
+    "left_value": 1979.3602899421348,
+    "right_value": 1676.2541659156159,
+    "diff": 303.10612402651896,
+    "abs_diff": 303.10612402651896,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 300,
+    "left_value": 1912.416716103861,
+    "right_value": 1613.7964310335724,
+    "diff": 298.6202850702887,
+    "abs_diff": 298.6202850702887,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 360,
+    "left_value": 1761.9584983760647,
+    "right_value": 1478.9866666347057,
+    "diff": 282.971831741359,
+    "abs_diff": 282.971831741359,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  },
+  {
+    "target_id": "time_decay_7702813_53_4_BTCUST",
+    "time": 420,
+    "left_value": 1471.080045338983,
+    "right_value": 1165.2954504592476,
+    "diff": 305.7845948797353,
+    "abs_diff": 305.7845948797353,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "shared_extreme",
+      "consecutive_abnormal"
+    ]
+  }
+]

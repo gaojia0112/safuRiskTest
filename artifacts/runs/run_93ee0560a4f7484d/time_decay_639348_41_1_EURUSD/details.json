@@ -1,0 +1,394 @@
+[
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": -30,
+    "left_value": -521.7446020844952,
+    "right_value": -524.063236963927,
+    "diff": 2.3186348794317837,
+    "abs_diff": 2.3186348794317837,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": -25,
+    "left_value": -638.0533255252966,
+    "right_value": -628.8758843567125,
+    "diff": -9.177441168584096,
+    "abs_diff": 9.177441168584096,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": -20,
+    "left_value": -489.39284699929306,
+    "right_value": -489.12568783299844,
+    "diff": -0.26715916629461844,
+    "abs_diff": 0.26715916629461844,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": -15,
+    "left_value": -499.0107178062729,
+    "right_value": -489.12568783299844,
+    "diff": -9.88502997327447,
+    "abs_diff": 9.88502997327447,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": -10,
+    "left_value": -305.81440560607825,
+    "right_value": -305.70355489562405,
+    "diff": -0.11085071045420136,
+    "abs_diff": 0.11085071045420136,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": -5,
+    "left_value": -109.19796280293943,
+    "right_value": -96.0782601100533,
+    "diff": -13.119702692886136,
+    "abs_diff": 13.119702692886136,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": -4,
+    "left_value": -96.09294808801634,
+    "right_value": -78.60948554458906,
+    "diff": -17.48346254342728,
+    "abs_diff": 17.48346254342728,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": -3,
+    "left_value": -100.46124816556647,
+    "right_value": -87.34387282732118,
+    "diff": -13.117375338245296,
+    "abs_diff": 13.117375338245296,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": -2,
+    "left_value": -96.09294808801634,
+    "right_value": -87.34387282732118,
+    "diff": -8.749075260695165,
+    "abs_diff": 8.749075260695165,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": -1,
+    "left_value": -54.596000515452964,
+    "right_value": -43.67193641366059,
+    "diff": -10.924064101792375,
+    "abs_diff": 10.924064101792375,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 0,
+    "left_value": 0.0,
+    "right_value": 0.0,
+    "diff": 0.0,
+    "abs_diff": 0.0,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 1,
+    "left_value": 24.748223223118544,
+    "right_value": 26.203161848196356,
+    "diff": -1.454938625077812,
+    "abs_diff": 1.454938625077812,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 2,
+    "left_value": 72.05759366940008,
+    "right_value": 69.87509826185693,
+    "diff": 2.1824954075431435,
+    "abs_diff": 2.1824954075431435,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 3,
+    "left_value": 147.0155836518606,
+    "right_value": 157.21897108917813,
+    "diff": -10.20338743731753,
+    "abs_diff": 10.20338743731753,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 4,
+    "left_value": 158.07639369230358,
+    "right_value": 165.9533583719102,
+    "diff": -7.87696467960663,
+    "abs_diff": 7.87696467960663,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 5,
+    "left_value": 135.37236133058386,
+    "right_value": 148.48458380644598,
+    "diff": -13.112222475862126,
+    "abs_diff": 13.112222475862126,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 10,
+    "left_value": -54.596000515452964,
+    "right_value": -43.67193641366059,
+    "diff": -10.924064101792375,
+    "abs_diff": 10.924064101792375,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 15,
+    "left_value": -63.33191382484999,
+    "right_value": -52.40632369639271,
+    "diff": -10.92559012845728,
+    "abs_diff": 10.92559012845728,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 20,
+    "left_value": 56.7735173377428,
+    "right_value": 69.87509826185693,
+    "diff": -13.101580924114131,
+    "abs_diff": 13.101580924114131,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 25,
+    "left_value": 21.836731128646065,
+    "right_value": 52.40632369639271,
+    "diff": -30.569592567746646,
+    "abs_diff": 30.569592567746646,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 30,
+    "left_value": 82.97450499172722,
+    "right_value": 87.34387282732118,
+    "diff": -4.3693678355939625,
+    "abs_diff": 4.3693678355939625,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 40,
+    "left_value": 447.46245135202713,
+    "right_value": 445.45375141933795,
+    "diff": 2.008699932689183,
+    "abs_diff": 2.008699932689183,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 50,
+    "left_value": 604.9612056624147,
+    "right_value": 628.8758843567125,
+    "diff": -23.914678694297777,
+    "abs_diff": 23.914678694297777,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 60,
+    "left_value": 506.3666880563158,
+    "right_value": 515.3288496811949,
+    "diff": -8.962161624879116,
+    "abs_diff": 8.962161624879116,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 80,
+    "left_value": 406.0071596960951,
+    "right_value": 410.51620228840943,
+    "diff": -4.5090425923143584,
+    "abs_diff": 4.5090425923143584,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 100,
+    "left_value": 901.0640409994976,
+    "right_value": 925.8450519696042,
+    "diff": -24.78101097010665,
+    "abs_diff": 24.78101097010665,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 120,
+    "left_value": 638.6940960804624,
+    "right_value": 646.3446589221766,
+    "diff": -7.650562841714191,
+    "abs_diff": 7.650562841714191,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 150,
+    "left_value": 709.205929397902,
+    "right_value": 681.2822080531051,
+    "diff": 27.92372134479683,
+    "abs_diff": 27.92372134479683,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 180,
+    "left_value": 667.7723463686318,
+    "right_value": 681.2822080531051,
+    "diff": -13.509861684473321,
+    "abs_diff": 13.509861684473321,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 210,
+    "left_value": 481.64229837964,
+    "right_value": 497.8600751157305,
+    "diff": -16.217776736090514,
+    "abs_diff": 16.217776736090514,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 240,
+    "left_value": 510.7296886732007,
+    "right_value": 524.063236963927,
+    "diff": -13.333548290726299,
+    "abs_diff": 13.333548290726299,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 270,
+    "left_value": 970.8123626955613,
+    "right_value": 1021.9233120796575,
+    "diff": -51.110949384096216,
+    "abs_diff": 51.110949384096216,
+    "status": "abnormal",
+    "severity": "P2",
+    "flags": [
+      "single_side_extreme",
+      "isolated_spike"
+    ]
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 300,
+    "left_value": 942.4782815479069,
+    "right_value": 952.0482138178006,
+    "diff": -9.569932269893684,
+    "abs_diff": 9.569932269893684,
+    "status": "normal",
+    "severity": "OK",
+    "flags": []
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 360,
+    "left_value": 1450.068578431372,
+    "right_value": 1423.7051270853349,
+    "diff": 26.36345134603721,
+    "abs_diff": 26.36345134603721,
+    "status": "normal",
+    "severity": "OK",
+    "flags": [
+      "shared_extreme"
+    ]
+  },
+  {
+    "target_id": "time_decay_639348_41_1_EURUSD",
+    "time": 420,
+    "left_value": 1360.787512157682,
+    "right_value": 1371.2988033889421,
+    "diff": -10.511291231260202,
+    "abs_diff": 10.511291231260202,
+    "status": "normal",
+    "severity": "OK",
+    "flags": [
+      "shared_extreme"
+    ]
+  }
+]
