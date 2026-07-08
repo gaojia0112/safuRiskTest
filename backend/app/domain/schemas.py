@@ -259,6 +259,8 @@ class TargetInventorySummary(BaseModel):
 
 class RunRequest(BaseModel):
     trigger: str = "manual"
+    start_date: str | None = None
+    end_date: str | None = None
 
 
 class SchemaPreviewRequest(BaseModel):

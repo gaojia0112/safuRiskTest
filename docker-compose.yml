@@ -52,6 +52,11 @@ services:
       MT_DB_PASSWORD: ${MT_DB_PASSWORD:-}
       MT4_DB_NAME: ${MT4_DB_NAME:-mt4_report}
       MT5_DB_NAME: ${MT5_DB_NAME:-mt5_report}
+      MYSQL_MT5_1_HOST: ${MYSQL_MT5_1_HOST:-}
+      MYSQL_MT5_1_PORT: ${MYSQL_MT5_1_PORT:-3306}
+      MYSQL_MT5_1_DB: ${MYSQL_MT5_1_DB:-}
+      MYSQL_MT5_1_USER: ${MYSQL_MT5_1_USER:-}
+      MYSQL_MT5_1_PASSWORD: ${MYSQL_MT5_1_PASSWORD:-}
       ALERT_DAILY_MONITORING_PAGE_SIZE: ${ALERT_DAILY_MONITORING_PAGE_SIZE:-50}
       ARTIFACT_DIR: /app/artifacts
       HOST_ARTIFACT_DIR: ${HOST_ARTIFACT_DIR:-/Users/gaojia/Desktop/code/risk-data-tests/artifacts}

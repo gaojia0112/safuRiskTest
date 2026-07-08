@@ -3025,6 +3025,25 @@ a {
   justify-content: flex-end;
 }
 
+.time-decay-run-range {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.time-decay-run-range > span {
+  flex: 0 0 auto;
+  color: #667386;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.time-decay-run-range .ant-picker {
+  width: 250px;
+  max-width: 100%;
+}
+
 .basic-kpi-grid {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -3505,6 +3524,11 @@ a {
   color: #7b8798;
   font-size: 11px;
   white-space: nowrap;
+}
+
+.report-max-diff-cell {
+  align-items: flex-end;
+  min-width: 96px;
 }
 
 .symbol-case-flag {
@@ -4069,6 +4093,15 @@ a {
   .basic-header-actions {
     justify-content: flex-start;
     width: 100%;
+  }
+
+  .time-decay-run-range {
+    width: 100%;
+  }
+
+  .time-decay-run-range .ant-picker {
+    flex: 1;
+    width: auto;
   }
 
   .basic-controls,

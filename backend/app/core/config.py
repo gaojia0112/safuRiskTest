@@ -36,6 +36,11 @@ class Settings(BaseSettings):
     mt_db_password: str | None = None
     mt4_db_name: str = "mt4_report"
     mt5_db_name: str = "mt5_report"
+    mysql_mt5_1_host: str | None = None
+    mysql_mt5_1_port: int = 3306
+    mysql_mt5_1_db: str | None = None
+    mysql_mt5_1_user: str | None = None
+    mysql_mt5_1_password: str | None = None
     alert_daily_monitoring_page_size: int = 50
 
     artifact_dir: Path = Path("/app/artifacts")

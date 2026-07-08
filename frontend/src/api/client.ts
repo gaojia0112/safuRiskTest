@@ -28,6 +28,11 @@ export type SaveReportResponse = {
   download_url: string;
 };
 
+export type RunMonitorPayload = {
+  start_date?: string;
+  end_date?: string;
+};
+
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     headers: { 'content-type': 'application/json' },
@@ -92,10 +97,10 @@ export const api = {
   monitor: (id: string) => request<Monitor>(`/api/monitors/${id}`),
   monitorTargets: (id: string) => request<MonitorTargets>(`/api/monitors/${id}/targets`),
   targetOverview: () => request<TargetInventoryOverview>('/api/targets/overview'),
-  runMonitor: (id: string) =>
+  runMonitor: (id: string, payload?: RunMonitorPayload) =>
     request<MonitorRun>(`/api/monitors/${id}/run`, {
       method: 'POST',
-      body: JSON.stringify({ trigger: 'manual' }),
+      body: JSON.stringify({ trigger: 'manual', ...(payload ?? {}) }),
     }),
   runs: () => request<MonitorRun[]>('/api/runs'),
   run: (id: string) => request<MonitorRun>(`/api/runs/${id}`),

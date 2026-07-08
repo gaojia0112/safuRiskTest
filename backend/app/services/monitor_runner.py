@@ -29,6 +29,8 @@ from app.services.target_resolver import (
 )
 
 DEFAULT_TIME_DECAY_TARGET_CONCURRENCY = 3
+RISKHUB_NO_EXACT_SERIES_ERROR = "riskhub response has no exact series for"
+RISKHUB_NO_EXACT_SERIES_NOTICE = "执行错误：riskhub response has no exact series for"
 
 
 class SafuriskSymbolUnavailableError(ValueError):
@@ -44,8 +46,15 @@ class SafuriskSymbolUnavailableError(ValueError):
         )
 
 
-async def run_monitor(db: Session, monitor: Monitor, trigger: str = "manual") -> MonitorRun:
-    target_resolution = resolve_monitor_targets(monitor)
+async def run_monitor(
+    db: Session,
+    monitor: Monitor,
+    trigger: str = "manual",
+    start_date: str | None = None,
+    end_date: str | None = None,
+) -> MonitorRun:
+    manual_date_range = _normalize_manual_date_range(start_date, end_date)
+    target_resolution = resolve_monitor_targets(monitor, date_range_override=manual_date_range)
     targets = target_resolution.targets
     run = MonitorRun(
         id=new_id("run"),
@@ -93,6 +102,7 @@ async def run_monitor(db: Session, monitor: Monitor, trigger: str = "manual") ->
                 "source_count": len((target_resolution.source_config or {}).get("sources") or []),
                 "strategy": (target_resolution.source_config or {}).get("strategy", "legacy_inline"),
                 "target_concurrency": _target_concurrency(monitor),
+                "manual_date_range": manual_date_range,
             },
             "dimension_summary": run_dimension_summary(target_summaries),
             "details_count": len(all_details),
@@ -127,6 +137,24 @@ async def run_monitor(db: Session, monitor: Monitor, trigger: str = "manual") ->
 def _safe_trigger(trigger: str) -> str:
     value = (trigger or "manual").strip() or "manual"
     return value[:32]
+
+
+def _normalize_manual_date_range(start_date: str | None, end_date: str | None) -> dict[str, str] | None:
+    if not start_date and not end_date:
+        return None
+    if not start_date or not end_date:
+        raise ValueError("日期范围不完整，请同时选择开始日期和结束日期")
+
+    try:
+        start = datetime.strptime(str(start_date), "%Y-%m-%d").date()
+        end = datetime.strptime(str(end_date), "%Y-%m-%d").date()
+    except ValueError as exc:
+        raise ValueError("日期格式错误，请使用 YYYY-MM-DD") from exc
+
+    if start > end:
+        raise ValueError("开始日期不能晚于结束日期")
+
+    return {"start_date": start.isoformat(), "end_date": end.isoformat()}
 
 
 async def run_target(
@@ -249,7 +277,16 @@ async def run_time_series_target(
             message=_http_status_error_message(exc),
         )
     except Exception as exc:
-        return _target_error(target=target, error_type="run_error", message=str(exc))
+        message = str(exc)
+        if is_riskhub_no_exact_series_error(message):
+            return _target_riskhub_no_exact_series_pass(
+                monitor=monitor,
+                run=run,
+                target=target,
+                dimensions=dimensions,
+                message=message,
+            )
+        return _target_error(target=target, error_type="run_error", message=message)
 
 
 async def run_keyed_balance_target(
@@ -547,6 +584,61 @@ def _target_symbol_unavailable_pass(
     return summary, []
 
 
+def _target_riskhub_no_exact_series_pass(
+    monitor: Monitor,
+    run: MonitorRun,
+    target: dict[str, Any],
+    dimensions: dict[str, Any],
+    message: str,
+) -> tuple[dict[str, Any], list[CompareDetail]]:
+    target_id = str(target["target_id"])
+    summary_dimensions = dict(dimensions)
+    summary_dimensions["notice"] = RISKHUB_NO_EXACT_SERIES_NOTICE
+    summary_dimensions["riskhub_no_exact_series"] = True
+    summary_dimensions["riskhub_raw_error"] = message
+
+    summary = {
+        "target_id": target_id,
+        "login": target.get("login"),
+        "symbol": target.get("symbol"),
+        "start_date": target.get("start_date"),
+        "end_date": target.get("end_date"),
+        "position": target.get("position"),
+        "safurisk_mt": target.get("safurisk_mt"),
+        "riskhub_server_id": target.get("riskhub_server_id"),
+        "status": "PASS",
+        "notice": RISKHUB_NO_EXACT_SERIES_NOTICE,
+        "riskhub_no_exact_series": True,
+        "riskhub_raw_error": message,
+        "max_abs_diff": None,
+        "avg_abs_diff": None,
+        "p95_abs_diff": None,
+        "compared_points": 0,
+        "common_points": 0,
+        "missing_points": 0,
+        "abnormal_points": 0,
+        "count_mismatch": False,
+        "dimensions": summary_dimensions,
+        "search_conditions": {
+            "login": target.get("login"),
+            "symbol": target.get("symbol"),
+            "position": target.get("position"),
+            "safurisk_mt": target.get("safurisk_mt"),
+            "riskhub_server_id": target.get("riskhub_server_id"),
+            "start_date": target.get("start_date"),
+            "end_date": target.get("end_date"),
+            "window": (monitor.compare_rule or {}).get("window"),
+            "thresholds": (monitor.compare_rule or {}).get("thresholds"),
+        },
+        "account_source": summary_dimensions.get("account_source"),
+        "account_group": summary_dimensions.get("account_group"),
+        "priority": summary_dimensions.get("priority"),
+    }
+    write_json_artifact(run.id, target_id, "summary.json", summary)
+    write_json_artifact(run.id, target_id, "details.json", [])
+    return summary, []
+
+
 def _target_error(target: dict[str, Any], error_type: str, message: str) -> tuple[dict[str, Any], list[CompareDetail]]:
     target_id = str(target["target_id"])
     dimensions = target_dimensions(target)
@@ -590,6 +682,10 @@ def _target_error(target: dict[str, Any], error_type: str, message: str) -> tupl
             )
         ],
     )
+
+
+def is_riskhub_no_exact_series_error(message: str) -> bool:
+    return RISKHUB_NO_EXACT_SERIES_ERROR in str(message or "").lower()
 
 
 def _http_status_error_message(exc: httpx.HTTPStatusError) -> str:

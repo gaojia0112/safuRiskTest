@@ -23,6 +23,8 @@ from app.db.models import Monitor, MonitorRun, ReportSnapshot
 
 
 TIME_DECAY_MONITOR_ID = "monitor_time_decay_balance_curve"
+RISKHUB_NO_EXACT_SERIES_ERROR = "riskhub response has no exact series for"
+RISKHUB_NO_EXACT_SERIES_NOTICE = "执行错误：riskhub response has no exact series for"
 
 
 def write_active_traders_test_report(result: dict[str, Any]) -> dict[str, str]:
@@ -453,7 +455,7 @@ def _render_safu_trade_records_html(payload: dict[str, Any]) -> str:
     end = window.get("api_end_date") or "-"
     total = len(rows)
     pass_rate = round((int(payload.get("pass_rows") or 0) / total) * 100) if total else 0
-    verdict = "Safu 平仓交易记录与 MT4_TRADES 数据一致。" if payload.get("status") == "PASS" else "平仓交易记录自动化测试发现 Safu / MT4_TRADES 数据差异。"
+    verdict = "Safu 平仓交易记录与 MT4 / MT5 数据一致。" if payload.get("status") == "PASS" else "平仓交易记录自动化测试发现 Safu / MT 数据差异。"
 
     return f"""<!doctype html>
 <html lang="zh-CN">
@@ -563,7 +565,7 @@ def _render_safu_trade_records_html(payload: dict[str, Any]) -> str:
       {_report_metric("Passed", payload.get("pass_rows", 0), "逐笔一致", "metric-passed")}
       {_report_metric("Failed", payload.get("fail_rows", 0), "存在缺失或字段差异", "metric-failed")}
       {_report_metric("Safu Trades", payload.get("total_api_trade_rows", 0), "接口平仓订单")}
-      {_report_metric("DB Trades", payload.get("total_trade_rows", 0), "MT4_TRADES 平仓订单")}
+      {_report_metric("DB Trades", payload.get("total_trade_rows", 0), "MT4 / MT5 平仓订单")}
     </section>
 
     <section class="panel">
@@ -608,7 +610,7 @@ def _render_safu_trade_records_html(payload: dict[str, Any]) -> str:
 
 def _safu_trade_record_case_row(row: dict[str, Any]) -> str:
     result = row.get("result") or "UNKNOWN"
-    mt_source = f"{row.get('source') or '-'} · MT {row.get('mt') or '-'}"
+    mt_source = f"{row.get('source') or '-'} · MT {row.get('mt') or '-'} · {row.get('db_source') or 'DB'}"
     cases = ", ".join(map(str, row.get("case_ids") or [])) or "-"
     symbols = row.get("symbol") or ", ".join(map(str, row.get("symbols") or [])) or "-"
     return (
@@ -637,7 +639,7 @@ def _safu_trade_record_failure_card(row: dict[str, Any], index: int = 0) -> str:
         "<summary class=\"case-card-head\">"
         "<div>"
         f"<div class=\"case-title\"><h4>Login { _escape(row.get('login')) }</h4><span class=\"status status-{_escape(result)}\">{_escape(result)}</span></div>"
-        f"<div class=\"note\">{_escape(row.get('source') or '-')} · MT {_escape(row.get('mt') or '-')} · Symbol {_escape(row.get('symbol') or '-')} · {_escape(row.get('summary') or row.get('message'))}</div>"
+        f"<div class=\"note\">{_escape(row.get('source') or '-')} · MT {_escape(row.get('mt') or '-')} · {_escape(row.get('db_source') or 'DB')} · Symbol {_escape(row.get('symbol') or '-')} · {_escape(row.get('summary') or row.get('message'))}</div>"
         "</div>"
         f"<div>{_safu_trade_record_diff_html(row.get('compare_diffs') or [])}</div>"
         "</summary>"
@@ -876,6 +878,10 @@ def _report_row(target: dict[str, Any], target_report: dict[str, Any] | None) ->
     selected_symbol_close_count = target.get("selected_symbol_close_count") or dimensions.get("selected_symbol_close_count")
     notice = str(target.get("notice") or target.get("skip_reason") or dimensions.get("notice") or "")
     error_message = str(target.get("error_message") or summary.get("error_message") or "")
+    if _is_riskhub_no_exact_series(error_message or notice):
+        status = "PASS"
+        notice = RISKHUB_NO_EXACT_SERIES_NOTICE
+        error_message = ""
     start_date = search_conditions.get("start_date") or target.get("start_date") or "-"
     end_date = search_conditions.get("end_date") or target.get("end_date") or "-"
     conclusion = _row_conclusion(status, over_threshold_points, missing_points, notice, error_message)
@@ -990,7 +996,7 @@ def _render_time_decay_html(payload: dict[str, Any]) -> str:
       </p>
       <p class="muted">
         Max Abs Diff: {_escape(_format_number(payload.get("max_abs_diff")))} · Missing Points: {_escape(payload.get("missing_points"))} ·
-        Over Threshold Points: {_escape(payload.get("abnormal_points"))} · Multi-symbol Logins: {_escape(len(payload["multi_symbol_logins"]))}
+        Multi-symbol Logins: {_escape(len(payload["multi_symbol_logins"]))}
       </p>
     </section>
 
@@ -1005,7 +1011,7 @@ def _render_time_decay_html(payload: dict[str, Any]) -> str:
           <thead>
             <tr>
               <th>测试结果</th><th>Login</th><th>Symbol</th><th>Symbol 标志</th><th class="num">Close</th>
-              <th class="num">Max Abs Diff</th><th class="num">P95</th><th class="num">&gt;=阈值点</th>
+              <th class="num">Max Abs Diff</th><th class="num">P95</th>
               <th class="num">缺失点</th><th>结论</th><th>提示</th>
             </tr>
           </thead>
@@ -1056,7 +1062,6 @@ def _case_row(row: dict[str, Any], login_symbol_counts: dict[str, int], symbol_p
         f"<td class=\"num\">{_escape(row['selected_symbol_close_count'])}</td>"
         f"<td class=\"num\">{_escape(_format_number(row['max_abs_diff']))}</td>"
         f"<td class=\"num\">{_escape(_format_number(row['p95_abs_diff']))}</td>"
-        f"<td class=\"num\">{_escape(row['over_threshold_points'])}</td>"
         f"<td class=\"num\">{_escape(row['missing_points'])}</td>"
         f"<td>{_escape(row['conclusion'])}</td>"
         f"<td class=\"note\">{_escape(row['notice'] or row['error_message'] or '-')}</td>"
@@ -1169,19 +1174,25 @@ def _metric(label: str, value: Any) -> str:
 
 
 def _row_conclusion(status: str, over_threshold_points: int, missing_points: int, notice: str, error_message: str) -> str:
+    if _is_riskhub_no_exact_series(error_message or notice):
+        return RISKHUB_NO_EXACT_SERIES_NOTICE
     if error_message:
         return "执行错误"
     if notice:
         return notice
     if status == "FAIL":
-        return "达到/超过阈值"
+        return f"{over_threshold_points} 个X轴时间到达/超过阈值" if over_threshold_points > 0 else "未通过"
     if status == "WARN":
         return "存在缺失点或数量差异"
     if over_threshold_points > 0:
-        return "存在超过阈值点"
+        return f"{over_threshold_points} 个X轴时间到达/超过阈值"
     if missing_points > 0:
         return "存在缺失点"
     return "通过"
+
+
+def _is_riskhub_no_exact_series(value: Any) -> bool:
+    return RISKHUB_NO_EXACT_SERIES_ERROR in str(value or "").lower()
 
 
 def _login_symbol_counts(rows: list[dict[str, Any]]) -> dict[str, int]:

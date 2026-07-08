@@ -71,7 +71,7 @@ export default function SafuTradeRecords({ view = 'overview' }: { view?: SafuTra
             </div>
             <Typography.Title level={2}>平仓交易记录报告</Typography.Title>
             <Typography.Text type="secondary">
-              Safu 平仓交易与 MT4_TRADES 的最近一次对比结果。
+              Safu 平仓交易与 MT4 / MT5 报表库的最近一次对比结果。
             </Typography.Text>
           </div>
           <div className="page-actions">
@@ -115,11 +115,11 @@ export default function SafuTradeRecords({ view = 'overview' }: { view?: SafuTra
         <div>
           <div className="page-kicker">
             <GitCompareArrows size={14} />
-            MT4 Close Trades
+            MT Close Trades
           </div>
           <Typography.Title level={2}>平仓交易记录对比</Typography.Title>
           <Typography.Text type="secondary">
-            基于 Safu monitoring case 列表筛选 MT4 LIVE 账户，请求 Safu 交易明细接口后与 MT4_TRADES 最近 1 个月已关闭交易逐笔校验。
+            基于 Safu monitoring case 列表，根据 mt=41 / mt=51 分别查询 MT4 / MT5 报表库，并与 Safu 平仓交易接口逐笔校验。
           </Typography.Text>
         </div>
         <div className="page-actions">
@@ -141,7 +141,7 @@ export default function SafuTradeRecords({ view = 'overview' }: { view?: SafuTra
         <div className="data-card-header">
           <div>
             <h3>对比范围</h3>
-            <span>固定请求 risk-alert/cases monitoring，只处理 source = MT4 LIVE；MT5 LIVE 暂时跳过。</span>
+            <span>固定请求 risk-alert/cases monitoring；mt=41 查询 MT4_TRADES，mt=51 查询 mt5_orders_history。</span>
           </div>
         </div>
       </Card>
@@ -153,14 +153,14 @@ export default function SafuTradeRecords({ view = 'overview' }: { view?: SafuTra
             type={result.status === 'PASS' ? 'success' : 'error'}
             showIcon
             message={`${result.module} · ${result.status}`}
-            description={`接口 case：${result.total_api_cases}；MT4 账户：${result.target_accounts ?? result.target_cases}；Safu trades：${result.total_api_trade_rows ?? 0}；DB trades：${result.total_trade_rows}；耗时：${result.duration_ms}ms。`}
+            description={`接口 case：${result.total_api_cases}；MT 账户：${result.target_accounts ?? result.target_cases}；Safu trades：${result.total_api_trade_rows ?? 0}；DB trades：${result.total_trade_rows}；耗时：${result.duration_ms}ms。`}
           />
 
           <Card className="data-card">
             <div className="data-card-header">
               <div>
                 <h3>Login 平仓交易记录对比</h3>
-                <span>每个 login 一行，展开后按 trade / ticket 展示 Safu 接口值与 MT4_TRADES 数据库值。</span>
+                <span>每个 login / MT 一行，展开后按 trade / ticket 展示 Safu 接口值与数据库值。</span>
               </div>
             </div>
             <TradeRecordsTable rows={result.rows} loading={loading} />
@@ -183,7 +183,7 @@ export default function SafuTradeRecords({ view = 'overview' }: { view?: SafuTra
           <div className="empty-state">
             <Database size={24} />
             <strong>等待执行平仓交易记录对比</strong>
-            <span>点击“立即运行”后，会拉取 Safu monitoring case，并查询 MT4_TRADES 最近 1 个月已关闭交易做只读对比。</span>
+            <span>点击“立即运行”后，会拉取 Safu monitoring case，并查询 MT4 / MT5 最近 1 个月已关闭交易做只读对比。</span>
           </div>
         </Card>
       )}
@@ -206,7 +206,7 @@ function SafuTradeRecordsReport({ result, failedRows }: { result: SafuTradeRecor
               结果概览
             </div>
             <h2>执行结果</h2>
-            <p>{result.status === 'PASS' ? 'Safu 平仓交易记录与 MT4_TRADES 数据一致。' : '平仓交易记录自动化测试发现 Safu / MT4_TRADES 数据差异。'}</p>
+            <p>{result.status === 'PASS' ? 'Safu 平仓交易记录与 MT4 / MT5 数据一致。' : '平仓交易记录自动化测试发现 Safu / MT 数据差异。'}</p>
           </div>
           <div className={`allure-verdict allure-verdict-${verdictTone}`}>
             <span>{result.status === 'PASS' ? 'PASSED' : 'FAILED'}</span>
@@ -229,7 +229,7 @@ function SafuTradeRecordsReport({ result, failedRows }: { result: SafuTradeRecor
         <AllureMetric label="Passed" value={result.pass_rows} caption="逐笔一致" tone="passed" />
         <AllureMetric label="Failed" value={result.fail_rows} caption="存在缺失或字段差异" tone="failed" />
         <AllureMetric label="Safu Trades" value={result.total_api_trade_rows} caption="接口平仓订单" />
-        <AllureMetric label="DB Trades" value={result.total_trade_rows} caption="MT4_TRADES 平仓订单" />
+        <AllureMetric label="DB Trades" value={result.total_trade_rows} caption="MT4 / MT5 平仓订单" />
       </div>
 
       <Card className="allure-panel">
@@ -269,7 +269,7 @@ function SummaryCards({ result }: { result: SafuTradeRecordsRun }) {
         />
       </Col>
       <Col xs={12} md={6}>
-        <MetricCard className="metric-info" title="MT4 Case" value={result.target_cases} icon={<GitCompareArrows size={18} />} />
+        <MetricCard className="metric-info" title="MT Case" value={result.target_cases} icon={<GitCompareArrows size={18} />} />
       </Col>
       <Col xs={12} md={6}>
         <MetricCard className="metric-pass" title="通过" value={result.pass_rows} icon={<ShieldCheck size={18} />} />
@@ -301,7 +301,7 @@ function MetricCard({
         </div>
         <div>
           <div className="metric-value">{value}</div>
-          <div className="metric-note">MT4 Close Trades</div>
+          <div className="metric-note">MT Close Trades</div>
         </div>
       </div>
     </Card>
@@ -364,7 +364,7 @@ function TradeRecordsTable({ rows, loading = false, pageSize = 12 }: { rows: Saf
             title: 'Login / MT',
             width: 130,
             render: (_value, row) => (
-              <CompactCell primary={valueCell(row.login)} secondary={`${row.source} · MT ${valueCell(row.mt)}`} />
+              <CompactCell primary={valueCell(row.login)} secondary={`${row.source} · MT ${valueCell(row.mt)} · ${row.db_source || 'DB'}`} />
             ),
           },
           {

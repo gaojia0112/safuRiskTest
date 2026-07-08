@@ -11,6 +11,7 @@ from app.db.models import AutomationDefinition, CompareRuleDefinition, DataSourc
 
 TIME_DECAY_MONITOR_ID = "monitor_time_decay_balance_curve"
 WALLET_BALANCE_MONITOR_ID = "monitor_wallet_balance_reconciliation"
+TIME_DECAY_MONITOR_TITLE = "Time Decay平仓交易走势一致性监控"
 TIME_DECAY_TARGET_LOGIN_LIMIT = 30
 TIME_DECAY_TARGET_CONCURRENCY = 3
 
@@ -27,7 +28,7 @@ def seed_default_monitor(db: Session) -> None:
             Monitor(
                 id=TIME_DECAY_MONITOR_ID,
                 name="time_decay_balance_curve_compare",
-                title="平仓资金余额走势图一致性监控",
+                title=TIME_DECAY_MONITOR_TITLE,
                 domain="risk",
                 monitor_type="time_series_compare",
                 enabled=True,
@@ -58,6 +59,7 @@ def seed_default_monitor(db: Session) -> None:
 
 
 def _upgrade_existing_monitor(monitor: Monitor) -> None:
+    monitor.title = TIME_DECAY_MONITOR_TITLE
     schema = dict(monitor.schema_definition or {})
     default_schema = _schema_definition()
     schema.setdefault("metric_id", default_schema["metric_id"])
@@ -763,7 +765,7 @@ def _merge_target_resolution(
             "date_range": {
                 "mode": "previous_days_ending_yesterday",
                 "days": 6,
-                "end_offset_days": 1,
+                "end_offset_days": 2,
             },
             "symbol": "GBPUSD",
             "position": "close",

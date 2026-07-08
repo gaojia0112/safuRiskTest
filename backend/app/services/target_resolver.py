@@ -67,7 +67,10 @@ NO_TRADE_SYMBOL_SKIP_REASON = "此用户当前无交易symbol"
 SAFURISK_TIME_DECAY_SYMBOLS_PATH = "/api/reports/client-financials/time-decay/symbols"
 
 
-def resolve_monitor_targets(monitor: Monitor) -> TargetResolution:
+def resolve_monitor_targets(
+    monitor: Monitor,
+    date_range_override: dict[str, str] | None = None,
+) -> TargetResolution:
     schema = monitor.schema_definition or {}
     config = schema.get("target_resolution") or {}
     warnings: list[str] = []
@@ -131,6 +134,9 @@ def resolve_monitor_targets(monitor: Monitor) -> TargetResolution:
             )
             if target is not None:
                 resolved.append(target)
+
+    if date_range_override:
+        _apply_manual_date_range_override(resolved, date_range_override)
 
     resolved = _expand_safurisk_time_decay_symbols(resolved, warnings)
     deduped = _dedupe_targets(resolved)
@@ -679,6 +685,22 @@ def _apply_date_range_policy(target: dict[str, Any]) -> None:
     start_date = end_date - timedelta(days=days - 1)
     target["start_date"] = start_date.isoformat()
     target["end_date"] = end_date.isoformat()
+
+
+def _apply_manual_date_range_override(targets: list[dict[str, Any]], date_range_override: dict[str, str]) -> None:
+    start_date = str(date_range_override.get("start_date") or "")
+    end_date = str(date_range_override.get("end_date") or "")
+    if not start_date or not end_date:
+        return
+
+    for target in targets:
+        target["start_date"] = start_date
+        target["end_date"] = end_date
+        target["date_range"] = {
+            "mode": "manual",
+            "start_date": start_date,
+            "end_date": end_date,
+        }
 
 
 def _target_id_from_key(target: dict[str, Any], target_key: list[str]) -> str:

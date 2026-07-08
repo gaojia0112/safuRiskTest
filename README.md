@@ -126,13 +126,14 @@ monitoring -> non_risk -> resolved
 
 用途：
 
-基于 Safu monitoring case 列表，筛选 `source = MT4 LIVE` 的账户，请求 Safu 平仓交易接口，并和 MT4 报表库中的平仓订单做逐笔字段对比。
+基于 Safu monitoring case 列表，请求 Safu 平仓交易接口，并根据 case 中的 `mt` 查询对应 MT 报表库做逐笔字段对比。
 
 核心逻辑：
 
 - 请求 Safu `risk-alert/cases` monitoring 列表。
 - 从 case 中提取 login、source、mt、symbol、rule 信息。
-- 根据 `source = MT4 LIVE` 查询 MT4 数据库。
+- `mt = 41` 查询 MT4 数据库：`MT4_TRADES`。
+- `mt = 51` 查询 MT5 数据库：`mt5_orders_history`。
 - 查询最近 1 个月的平仓订单。
 - Safu 交易接口请求条件包含：
 
@@ -146,7 +147,7 @@ monitoring -> non_risk -> resolved
 }
 ```
 
-数据库 SQL 逻辑：
+MT4 数据库 SQL 逻辑：
 
 ```sql
 SELECT
@@ -170,9 +171,31 @@ WHERE login = :login
   AND CLOSE_TIME >= DATE_SUB(NOW(), INTERVAL 1 MONTH);
 ```
 
+MT5 数据库 SQL 逻辑：
+
+```sql
+SELECT
+  `Order`,
+  Login,
+  TimeSetup,
+  `Type`,
+  Symbol,
+  VolumeCurrent,
+  PriceOrder,
+  PriceSL,
+  PriceTP,
+  TimeDoneMsc,
+  Reason,
+  Comment
+FROM mt5_orders_history
+WHERE Login = :login
+  AND TimeDoneMsc >= DATE_SUB(NOW(), INTERVAL 1 MONTH)
+ORDER BY TimeDoneMsc DESC;
+```
+
 展示方式：
 
-- 一行一个 login / MT。
+- 一行一个 login / MT，并显示实际使用的数据库表。
 - 展示 Safu 平仓订单数、DB 平仓订单数、匹配数量、缺失数量。
 - 差异字段以 chip 形式展示。
 - 展开后按 trade / ticket 展示字段级 API / DB 对比。

@@ -248,6 +248,7 @@ export interface SafuTradeRecordRow {
   login: number | null;
   mt: number | null;
   source: string;
+  db_source?: string;
   symbol: string;
   symbols: string[];
   order_no: string;
@@ -297,6 +298,7 @@ export interface SafuTradeRecordsRun {
   target_cases: number;
   target_accounts: number;
   skipped_non_mt4: number;
+  skipped_unsupported_mt?: number;
   pass_rows: number;
   fail_rows: number;
   total_api_trade_rows: number;

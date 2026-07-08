@@ -740,7 +740,7 @@ kind: MonitorDefinition
 version: v1
 metadata:
   name: time_decay_balance_curve_compare
-  title: 平仓资金余额走势图一致性监控
+  title: Time Decay平仓交易走势一致性监控
   domain: risk
   owner: risk-data-quality
   tags: ["time-decay", "safurisk", "riskhub"]

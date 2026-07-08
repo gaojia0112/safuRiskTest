@@ -18,7 +18,7 @@ from app.services.safu_alter_compare import TOKEN_EXPIRED_CODES, auth_headers, f
 
 
 TARGET_STATUS = "monitoring"
-TARGET_SOURCE = "MT4 LIVE"
+SUPPORTED_MT = {41, 51}
 TRADES_API_PATH = "/api/reports/client-financials/trades/getTradesByLogin"
 NUMBER_TOLERANCE = 0.0001
 MONEY_TOLERANCE = 0.01
@@ -48,26 +48,47 @@ where LOGIN in ({placeholders})
 order by LOGIN asc, CLOSE_TIME desc, TICKET desc
 """
 
+MT5_ORDERS_HISTORY_SQL = """
+select
+    `Order` as TICKET,
+    Login as LOGIN,
+    TimeSetup as OPEN_TIME,
+    `Type` as ORDER_TYPE,
+    Symbol as SYMBOL,
+    VolumeCurrent as VOLUME_LOTS,
+    PriceOrder as OPEN_PRICE,
+    PriceSL as SL,
+    PriceTP as TP,
+    TimeDoneMsc as CLOSE_TIME,
+    Reason as REASON,
+    Comment as COMMENT
+from mt5_orders_history
+where Login in ({placeholders})
+  and TimeDoneMsc >= DATE_SUB(NOW(), INTERVAL 1 MONTH)
+order by Login asc, TimeDoneMsc desc, `Order` desc
+"""
+
 
 async def run_safu_trade_records_compare(status: str = TARGET_STATUS) -> dict[str, Any]:
     if status != TARGET_STATUS:
         raise ValueError("平仓交易记录对比当前只支持 monitoring")
-    _validate_mt4_config()
 
     started = datetime.utcnow()
     started_clock = perf_counter()
     cutoff = datetime.utcnow() - relativedelta(months=1)
     api_cases = await fetch_api_cases(status)
-    target_cases = [case for case in (normalize_case(row) for row in api_cases) if case["source"] == TARGET_SOURCE]
-    skipped_non_mt4 = len(api_cases) - len(target_cases)
+    normalized_cases = [normalize_case(row) for row in api_cases]
+    target_cases = [case for case in normalized_cases if is_supported_trade_case(case)]
+    skipped_unsupported = len(api_cases) - len(target_cases)
     accounts = build_account_targets(target_cases)
+    _validate_mt_db_config(accounts)
     api_trades_by_account = await fetch_safu_trades_by_account(accounts, cutoff)
-    db_trades_by_login = fetch_mt4_trades({account["login"] for account in accounts if account["login"] is not None})
+    db_trades_by_account = fetch_db_trades_by_account(accounts)
     rows = [
         build_account_result(
             account,
             api_trades_by_account.get(account_key(account), []),
-            db_trades_by_login.get(int(account["login"]), []),
+            db_trades_by_account.get(account_key(account), []),
         )
         for account in accounts
     ]
@@ -83,22 +104,23 @@ async def run_safu_trade_records_compare(status: str = TARGET_STATUS) -> dict[st
         "duration_ms": int((perf_counter() - started_clock) * 1000),
         "api_url": f"{settings.safurisk_test_base_url}{TRADES_API_PATH}",
         "status_filter": status,
-        "source_filter": TARGET_SOURCE,
-        "db_source": "MT4_TRADES",
+        "source_filter": "MT4 LIVE / MT5 LIVE",
+        "db_source": "MT4_TRADES / mt5_orders_history",
         "trade_window": {
             "close_time_from": cutoff.isoformat(sep=" "),
-            "close_time_condition": "CLOSE_TIME >= DATE_SUB(NOW(), INTERVAL 1 MONTH)",
+            "close_time_condition": "MT4.CLOSE_TIME / MT5.TimeDoneMsc >= DATE_SUB(NOW(), INTERVAL 1 MONTH)",
             "api_start_date": cutoff.date().isoformat(),
             "api_end_date": datetime.utcnow().date().isoformat(),
         },
         "total_api_cases": len(api_cases),
         "target_cases": len(target_cases),
         "target_accounts": len(accounts),
-        "skipped_non_mt4": skipped_non_mt4,
+        "skipped_non_mt4": skipped_unsupported,
+        "skipped_unsupported_mt": skipped_unsupported,
         "pass_rows": len(rows) - len(failed_rows),
         "fail_rows": len(failed_rows),
         "total_api_trade_rows": sum(len(trades) for trades in api_trades_by_account.values()),
-        "total_trade_rows": sum(len(trades) for trades in db_trades_by_login.values()),
+        "total_trade_rows": sum(len(trades) for trades in db_trades_by_account.values()),
         "rows": rows,
         "failures": failed_rows[:200],
     }
@@ -163,6 +185,11 @@ def build_account_targets(cases: list[dict[str, Any]]) -> list[dict[str, Any]]:
         if text(case.get("last_trigger_at")) > text(account.get("last_trigger_at")):
             account["last_trigger_at"] = text(case.get("last_trigger_at"))
     return list(accounts.values())
+
+
+def is_supported_trade_case(case: dict[str, Any]) -> bool:
+    mt = int_or_none(case.get("mt"))
+    return mt in SUPPORTED_MT
 
 
 def account_key(account: dict[str, Any]) -> str:
@@ -246,6 +273,24 @@ async def post_safu_trades(client: httpx.AsyncClient, account: dict[str, Any], b
     return payload
 
 
+def fetch_db_trades_by_account(accounts: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    mt4_logins = {int(account["login"]) for account in accounts if int_or_none(account.get("mt")) == 41 and account.get("login") is not None}
+    mt5_logins = {int(account["login"]) for account in accounts if int_or_none(account.get("mt")) == 51 and account.get("login") is not None}
+    mt4_trades = fetch_mt4_trades(mt4_logins)
+    mt5_trades = fetch_mt5_trades(mt5_logins)
+    result: dict[str, list[dict[str, Any]]] = {}
+    for account in accounts:
+        mt = int_or_none(account.get("mt"))
+        login = int_or_none(account.get("login"))
+        if login is None:
+            continue
+        if mt == 41:
+            result[account_key(account)] = mt4_trades.get(login, [])
+        elif mt == 51:
+            result[account_key(account)] = mt5_trades.get(login, [])
+    return result
+
+
 def fetch_mt4_trades(logins: set[int]) -> dict[int, list[dict[str, Any]]]:
     if not logins:
         return {}
@@ -266,7 +311,34 @@ def fetch_mt4_trades(logins: set[int]) -> dict[int, list[dict[str, Any]]]:
     ) as connection:
         with connection.cursor() as cursor:
             cursor.execute(query, params)
-            rows = [normalize_trade(row) for row in cursor.fetchall()]
+            rows = [normalize_mt4_trade(row) for row in cursor.fetchall()]
+    return group_trades_by_login(rows)
+
+
+def fetch_mt5_trades(logins: set[int]) -> dict[int, list[dict[str, Any]]]:
+    if not logins:
+        return {}
+    login_list = sorted(logins)
+    placeholders = ", ".join(["%s"] * len(login_list))
+    query = MT5_ORDERS_HISTORY_SQL.format(placeholders=placeholders)
+    with pymysql.connect(
+        host=mt5_db_host(),
+        port=mt5_db_port(),
+        user=mt5_db_user(),
+        password=mt5_db_password(),
+        database=mt5_db_name(),
+        charset="utf8mb4",
+        cursorclass=DictCursor,
+        connect_timeout=20,
+        read_timeout=60,
+    ) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(query, login_list)
+            rows = [normalize_mt5_trade(row) for row in cursor.fetchall()]
+    return group_trades_by_login(rows)
+
+
+def group_trades_by_login(rows: list[dict[str, Any]]) -> dict[int, list[dict[str, Any]]]:
     grouped: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
         login = row.get("login")
@@ -275,7 +347,7 @@ def fetch_mt4_trades(logins: set[int]) -> dict[int, list[dict[str, Any]]]:
     return dict(grouped)
 
 
-def normalize_trade(row: dict[str, Any]) -> dict[str, Any]:
+def normalize_mt4_trade(row: dict[str, Any]) -> dict[str, Any]:
     open_time = row.get("OPEN_TIME")
     close_time = row.get("CLOSE_TIME")
     hold_minutes = None
@@ -298,6 +370,35 @@ def normalize_trade(row: dict[str, Any]) -> dict[str, Any]:
         "profit": number_or_none(row.get("PROFIT")),
         "comment": text(row.get("COMMENT")),
         "hold_minutes": hold_minutes,
+        "db_source": "MT4_TRADES",
+    }
+
+
+def normalize_mt5_trade(row: dict[str, Any]) -> dict[str, Any]:
+    open_time = row.get("OPEN_TIME")
+    close_time = row.get("CLOSE_TIME")
+    hold_minutes = None
+    if isinstance(open_time, datetime) and isinstance(close_time, datetime):
+        hold_minutes = round((close_time - open_time).total_seconds() / 60, 4)
+    return {
+        "ticket": int_or_none(row.get("TICKET")),
+        "login": int_or_none(row.get("LOGIN")),
+        "symbol": text(row.get("SYMBOL")),
+        "volume_lots": number_or_none(row.get("VOLUME_LOTS")),
+        "open_time": iso_datetime(open_time),
+        "open_price": number_or_none(row.get("OPEN_PRICE")),
+        "sl": number_or_none(row.get("SL")),
+        "tp": number_or_none(row.get("TP")),
+        "close_time": iso_datetime(close_time),
+        "close_price": None,
+        "reason": int_or_none(row.get("REASON")),
+        "commission": None,
+        "swaps": None,
+        "profit": None,
+        "comment": text(row.get("COMMENT")),
+        "hold_minutes": hold_minutes,
+        "order_type": int_or_none(row.get("ORDER_TYPE")),
+        "db_source": "mt5_orders_history",
     }
 
 
@@ -335,11 +436,12 @@ def build_account_result(account: dict[str, Any], api_trades: list[dict[str, Any
     db_by_ticket = {trade["ticket"]: trade for trade in db_trades if trade.get("ticket") is not None}
     trade_rows = []
     compare_diffs = []
+    db_source = trade_db_source(account)
 
     for ticket in sorted(set(api_by_ticket) | set(db_by_ticket), reverse=True):
         api_trade = api_by_ticket.get(ticket)
         db_trade = db_by_ticket.get(ticket)
-        trade_diffs = compare_trade(ticket, api_trade, db_trade)
+        trade_diffs = compare_trade(ticket, api_trade, db_trade, db_source)
         if trade_diffs:
             compare_diffs.extend(trade_diffs)
         trade_rows.append(
@@ -361,6 +463,7 @@ def build_account_result(account: dict[str, Any], api_trades: list[dict[str, Any
         "login": account["login"],
         "mt": account["mt"],
         "source": account["source"],
+        "db_source": db_source,
         "symbol": ", ".join(account["symbols"]),
         "symbols": account["symbols"],
         "order_no": "",
@@ -390,40 +493,54 @@ def build_account_result(account: dict[str, Any], api_trades: list[dict[str, Any
     }
 
 
-def compare_trade(ticket: int, api_trade: dict[str, Any] | None, db_trade: dict[str, Any] | None) -> list[dict[str, Any]]:
+def compare_trade(
+    ticket: int,
+    api_trade: dict[str, Any] | None,
+    db_trade: dict[str, Any] | None,
+    db_source: str,
+) -> list[dict[str, Any]]:
     if api_trade is None:
-        return [diff("trade", "missing", ticket, "Safu 接口未返回该 MT4 ticket", ticket)]
+        return [diff("trade", "missing", ticket, f"Safu 接口未返回该 {db_source} ticket", ticket)]
     if db_trade is None:
-        return [diff("trade", ticket, "missing", "MT4_TRADES 未找到该 Safu trade", ticket)]
+        return [diff("trade", ticket, "missing", f"{db_source} 未找到该 Safu trade", ticket)]
 
     diffs: list[dict[str, Any]] = []
-    compare_text(diffs, ticket, "login", api_trade.get("login"), db_trade.get("login"))
-    compare_text(diffs, ticket, "symbol", api_trade.get("symbol"), db_trade.get("symbol"))
-    compare_number(diffs, ticket, "volume", api_trade.get("volume_lots"), db_trade.get("volume_lots"), NUMBER_TOLERANCE)
-    compare_datetime_value(diffs, ticket, "entryDateTime", api_trade.get("open_time"), db_trade.get("open_time"))
-    compare_number(diffs, ticket, "entryPrice", api_trade.get("open_price"), db_trade.get("open_price"), NUMBER_TOLERANCE)
-    compare_number(diffs, ticket, "sl", api_trade.get("sl"), db_trade.get("sl"), NUMBER_TOLERANCE)
-    compare_number(diffs, ticket, "tp", api_trade.get("tp"), db_trade.get("tp"), NUMBER_TOLERANCE)
-    compare_datetime_value(diffs, ticket, "exitDateTime", api_trade.get("close_time"), db_trade.get("close_time"))
-    compare_number(diffs, ticket, "exitPrice", api_trade.get("close_price"), db_trade.get("close_price"), NUMBER_TOLERANCE)
-    compare_text(diffs, ticket, "reason", api_trade.get("reason"), mt4_reason_text(db_trade.get("reason")))
-    compare_number(diffs, ticket, "commission", api_trade.get("commission"), db_trade.get("commission"), MONEY_TOLERANCE)
-    compare_number(diffs, ticket, "swaps", api_trade.get("swaps"), db_trade.get("swaps"), MONEY_TOLERANCE)
-    compare_number(diffs, ticket, "profit", api_trade.get("profit"), db_trade.get("profit"), MONEY_TOLERANCE)
-    compare_text(diffs, ticket, "remark", api_trade.get("comment"), db_trade.get("comment"))
+    compare_text(diffs, ticket, "login", api_trade.get("login"), db_trade.get("login"), db_source)
+    compare_text(diffs, ticket, "symbol", api_trade.get("symbol"), db_trade.get("symbol"), db_source)
+    compare_number(diffs, ticket, "volume", api_trade.get("volume_lots"), db_trade.get("volume_lots"), NUMBER_TOLERANCE, db_source)
+    compare_datetime_value(diffs, ticket, "entryDateTime", api_trade.get("open_time"), db_trade.get("open_time"), db_source)
+    compare_number(diffs, ticket, "entryPrice", api_trade.get("open_price"), db_trade.get("open_price"), NUMBER_TOLERANCE, db_source)
+    compare_number(diffs, ticket, "sl", api_trade.get("sl"), db_trade.get("sl"), NUMBER_TOLERANCE, db_source)
+    compare_number(diffs, ticket, "tp", api_trade.get("tp"), db_trade.get("tp"), NUMBER_TOLERANCE, db_source)
+    compare_datetime_value(diffs, ticket, "exitDateTime", api_trade.get("close_time"), db_trade.get("close_time"), db_source)
+    if db_source == "MT4_TRADES":
+        compare_number(diffs, ticket, "exitPrice", api_trade.get("close_price"), db_trade.get("close_price"), NUMBER_TOLERANCE, db_source)
+    compare_text(diffs, ticket, "reason", api_trade.get("reason"), mt_reason_text(db_trade.get("reason")), db_source)
+    if db_source == "MT4_TRADES":
+        compare_number(diffs, ticket, "commission", api_trade.get("commission"), db_trade.get("commission"), MONEY_TOLERANCE, db_source)
+        compare_number(diffs, ticket, "swaps", api_trade.get("swaps"), db_trade.get("swaps"), MONEY_TOLERANCE, db_source)
+        compare_number(diffs, ticket, "profit", api_trade.get("profit"), db_trade.get("profit"), MONEY_TOLERANCE, db_source)
+    compare_text(diffs, ticket, "remark", api_trade.get("comment"), db_trade.get("comment"), db_source)
     return diffs
 
 
-def compare_text(diffs: list[dict[str, Any]], ticket: int, field: str, api_value: Any, db_value: Any) -> None:
+def compare_text(diffs: list[dict[str, Any]], ticket: int, field: str, api_value: Any, db_value: Any, db_source: str = "DB") -> None:
     if text(api_value).strip() != text(db_value).strip():
-        diffs.append(diff(field, api_value, db_value, "接口字段与 MT4_TRADES 不一致", ticket))
+        diffs.append(diff(field, api_value, db_value, f"接口字段与 {db_source} 不一致", ticket))
 
 
-def compare_datetime_value(diffs: list[dict[str, Any]], ticket: int, field: str, api_value: Any, db_value: Any) -> None:
+def compare_datetime_value(
+    diffs: list[dict[str, Any]],
+    ticket: int,
+    field: str,
+    api_value: Any,
+    db_value: Any,
+    db_source: str = "DB",
+) -> None:
     api_dt = parse_datetime(api_value)
     db_dt = parse_datetime(db_value)
     if api_dt != db_dt:
-        diffs.append(diff(field, api_value, db_value, "接口时间与 MT4_TRADES 不一致", ticket))
+        diffs.append(diff(field, api_value, db_value, f"接口时间与 {db_source} 不一致", ticket))
 
 
 def compare_number(
@@ -433,13 +550,14 @@ def compare_number(
     api_value: Any,
     db_value: Any,
     tolerance: float,
+    db_source: str = "DB",
 ) -> None:
     api_number = number_or_none(api_value)
     db_number = number_or_none(db_value)
     if api_number is None and db_number is None:
         return
     if api_number is None or db_number is None or abs(api_number - db_number) > tolerance:
-        diffs.append(diff(field, api_value, db_value, "接口数值与 MT4_TRADES 不一致", ticket))
+        diffs.append(diff(field, api_value, db_value, f"接口数值与 {db_source} 不一致", ticket))
 
 
 def diff(field: str, api: Any, db: Any, message: str, trade: int | None = None) -> dict[str, Any]:
@@ -462,7 +580,14 @@ def parse_source_from_title(value: Any) -> str:
     return ""
 
 
-def mt4_reason_text(value: Any) -> str:
+def trade_db_source(account: dict[str, Any]) -> str:
+    mt = int_or_none(account.get("mt"))
+    if mt == 51:
+        return "mt5_orders_history"
+    return "MT4_TRADES"
+
+
+def mt_reason_text(value: Any) -> str:
     reason = int_or_none(value)
     mapping = {
         0: "Client",
@@ -475,6 +600,26 @@ def mt4_reason_text(value: Any) -> str:
         7: "API",
     }
     return mapping.get(reason, text(value))
+
+
+def mt5_db_host() -> str:
+    return settings.mysql_mt5_1_host or settings.mt_db_host or ""
+
+
+def mt5_db_port() -> int:
+    return settings.mysql_mt5_1_port or settings.mt_db_port
+
+
+def mt5_db_name() -> str:
+    return settings.mysql_mt5_1_db or settings.mt5_db_name
+
+
+def mt5_db_user() -> str:
+    return settings.mysql_mt5_1_user or settings.mt_db_user or ""
+
+
+def mt5_db_password() -> str:
+    return settings.mysql_mt5_1_password or settings.mt_db_password or ""
 
 
 def same_symbol(left: Any, right: Any) -> bool:
@@ -540,6 +685,12 @@ def parse_datetime(value: Any) -> datetime | None:
         return None
 
 
-def _validate_mt4_config() -> None:
-    if not settings.mt_db_host or not settings.mt_db_user or not settings.mt_db_password:
+def _validate_mt_db_config(accounts: list[dict[str, Any]]) -> None:
+    required_mts = {int(account["mt"]) for account in accounts if account.get("mt") is not None}
+    if 41 in required_mts and (not settings.mt_db_host or not settings.mt_db_user or not settings.mt_db_password):
         raise ValueError("MT4 DB config missing. Required env: MT_DB_HOST, MT_DB_USER, MT_DB_PASSWORD.")
+    if 51 in required_mts and (not mt5_db_host() or not mt5_db_user() or not mt5_db_password()):
+        raise ValueError(
+            "MT5 DB config missing. Required env: MYSQL_MT5_1_HOST, MYSQL_MT5_1_USER, MYSQL_MT5_1_PASSWORD "
+            "or fallback MT_DB_HOST, MT_DB_USER, MT_DB_PASSWORD."
+        )

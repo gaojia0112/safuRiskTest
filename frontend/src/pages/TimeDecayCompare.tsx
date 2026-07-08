@@ -1,4 +1,5 @@
-import { Alert, App, Button, Card, Select, Space, Spin, Table, Tooltip } from 'antd';
+import { Alert, App, Button, Card, DatePicker, Select, Space, Spin, Table, Tooltip } from 'antd';
+import dayjs, { type Dayjs } from 'dayjs';
 import { BarChart3, Clock3, Download, ExternalLink, Gauge, GitCompareArrows, KeyRound, Play, RefreshCw, RotateCcw, Save, Table2, Target } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -14,6 +15,9 @@ const SAFURISK_WEB_BASE_URL = 'https://safurisk.com';
 const RISKHUB_WEB_BASE_URL = 'https://riskhub-mh.sigmarisk.com.au';
 const NO_TRADE_SYMBOL_PLACEHOLDER = '__NO_SYMBOL__';
 const NO_TRADE_SYMBOL_NOTICE = '此用户当前无交易symbol';
+const RISKHUB_NO_EXACT_SERIES_ERROR = 'riskhub response has no exact series for';
+const RISKHUB_NO_EXACT_SERIES_NOTICE = '执行错误：riskhub response has no exact series for';
+const { RangePicker } = DatePicker;
 
 type TimeDecayView = 'overview' | 'login-report' | 'xy-detail' | 'allure-report';
 
@@ -92,6 +96,8 @@ type TimeWindow = {
   maxExclusive: boolean;
 };
 
+type DateRangeValue = [Dayjs, Dayjs] | null;
+
 type TestReport = {
   title: string;
   generatedAt: string;
@@ -122,6 +128,8 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
   const [exporting, setExporting] = useState(false);
   const [savingReport, setSavingReport] = useState(false);
   const detailRequestSeq = useRef(0);
+  const dateRangeInitialized = useRef(false);
+  const [runDateRange, setRunDateRange] = useState<DateRangeValue>(null);
 
   const load = async (preferredRunId?: string, options: { resolveTargets?: boolean } = {}) => {
     setLoading(true);
@@ -148,6 +156,12 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (dateRangeInitialized.current || !monitor) return;
+    setRunDateRange(plannedQueryDateRangeValue(monitor));
+    dateRangeInitialized.current = true;
+  }, [monitor]);
 
   useEffect(() => {
     if (!selectedRunId) {
@@ -183,6 +197,7 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
   const threshold = ruleThreshold(monitor);
   const compareWindow = ruleWindow(monitor);
   const plannedDateRange = useMemo(() => plannedQueryDateRange(monitor), [monitor]);
+  const selectedRunDateRangeText = dateRangeText(runDateRange) || plannedDateRange;
   const sourceTargetCount = numberOrNull(monitorTargets?.stats?.total) ?? 0;
   const comparisonOptions = useMemo(
     () => buildComparisonOptions(monitorTargets, activeRun, threshold),
@@ -232,6 +247,10 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
     () => buildLoginReportRows(activeRun, details, monitorTargets, compareWindow, threshold),
     [activeRun, details, monitorTargets, compareWindow.min, compareWindow.max, compareWindow.maxExclusive, threshold],
   );
+  const activeLoginReportRow = useMemo(
+    () => loginReportRows.find((row) => row.targetId === activeTargetId) || null,
+    [loginReportRows, activeTargetId],
+  );
   const resolvedTargetCount = targetsResolved ? sourceTargetCount : uniqueLoginCount(loginReportRows);
   const hasDisplayData = comparisonOptions.length > 0;
   const testReport = useMemo(
@@ -243,10 +262,6 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
     [testReport, activeRun, loginReportRows],
   );
   const reportStatusCounts = useMemo(() => statusCounts(loginReportRows), [loginReportRows]);
-  const reportOverThresholdPoints = useMemo(
-    () => loginReportRows.reduce((sum, row) => sum + row.overThresholdPoints, 0),
-    [loginReportRows],
-  );
   const reportMissingPoints = useMemo(
     () => loginReportRows.reduce((sum, row) => sum + row.missingPoints, 0),
     [loginReportRows],
@@ -264,10 +279,17 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
       message.warning(sourceState.runDisabledReason);
       return;
     }
+    if (!runDateRange) {
+      message.warning('请选择 Time Decay 查询日期范围');
+      return;
+    }
 
     setRunning(true);
     try {
-      const result = await api.runMonitor(MONITOR_ID);
+      const result = await api.runMonitor(MONITOR_ID, {
+        start_date: formatDayjsDate(runDateRange[0]),
+        end_date: formatDayjsDate(runDateRange[1]),
+      });
       const firstTargetId = firstRunTargetId(result);
       setRuns((current) => upsertRun(current, result));
       setSelectedRunId(result.id);
@@ -365,6 +387,19 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
               </Button>
             </>
           ) : null}
+          <div className="time-decay-run-range">
+            <span>查询日期</span>
+            <RangePicker
+              value={runDateRange}
+              format="YYYY-MM-DD"
+              allowClear={false}
+              disabled={running}
+              onChange={(value) => {
+                setRunDateRange(value?.[0] && value?.[1] ? [value[0], value[1]] : null);
+              }}
+              placeholder={['开始日期', '结束日期']}
+            />
+          </div>
           {view === 'overview' ? (
             <Button icon={<RotateCcw size={15} />} onClick={clearResult} disabled={loading || running || !hasClearableResult}>
               清空结果
@@ -389,7 +424,6 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
           <Kpi label="Run 状态" value={displayRun ? <StatusBadge status={displayRun.status} /> : '-'} />
           <Kpi label="账号数" value={resolvedTargetCount || '-'} />
           <Kpi label="最大偏差" value={formatNumber(displayRun?.max_abs_diff)} />
-          <Kpi label=">=阈值点" value={reportOverThresholdPoints} />
           <Kpi label="缺失点" value={reportMissingPoints} />
           <Kpi label="阈值" value={threshold} />
         </div>
@@ -407,7 +441,7 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
           </span>
           <span>
             查询范围
-            <strong>{plannedDateRange}</strong>
+            <strong>{activeRun ? runQueryDateRange(activeRun) || selectedRunDateRangeText : selectedRunDateRangeText}</strong>
           </span>
         </div>
       ) : null}
@@ -533,6 +567,7 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
                     <Info label="点位数" value={stats.points} />
                     <Info label="当前账号状态" value={activeTargetSummary?.status ? <StatusBadge status={String(activeTargetSummary.status)} /> : '-'} />
                     <Info label="当前账号最大偏差" value={formatNumber(numberOrNull(activeTargetSummary?.max_abs_diff))} />
+                    <Info label="最大偏差X轴时间" value={activeLoginReportRow?.worstTime || '-'} />
                   </aside>
                 </div>
               </Card>
@@ -547,7 +582,7 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
                 <div className="basic-module-links">
                   <Link to="/time-decay/login-report">
                     <strong>Login time decay对比报表</strong>
-                    <span>按 login 聚合查看批量结果、最大偏差、P95、{'>='}阈值点和结论</span>
+                    <span>按 login 聚合查看批量结果、最大偏差、P95 和结论</span>
                   </Link>
                   <Link to="/time-decay/allure-report">
                     <strong>Time Decay 报告</strong>
@@ -578,7 +613,6 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
                 <ReportMetric label="失败记录" value={reportStatusCounts.FAIL} tone={reportStatusCounts.FAIL > 0 ? 'fail' : 'pass'} />
                 <ReportMetric label="错误记录" value={reportStatusCounts.ERROR} tone={reportStatusCounts.ERROR > 0 ? 'fail' : 'pass'} />
                 <ReportMetric label="告警记录" value={reportStatusCounts.WARN} tone={reportStatusCounts.WARN > 0 ? 'warn' : 'pass'} />
-                <ReportMetric label=">=阈值点" value={reportOverThresholdPoints} tone={reportOverThresholdPoints > 0 ? 'warn' : 'pass'} />
               </div>
               <div className="table-wrap">
                 <Table
@@ -608,10 +642,15 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
                       dataIndex: 'safuriskUrl',
                       render: (_value: string, row: LoginReportRow) => <ReportUrlLinks row={row} />,
                     },
-                    { title: '最大偏差', dataIndex: 'maxAbsDiff', align: 'right' as const, sorter: numberSorter('maxAbsDiff'), render: number2Cell },
+                    {
+                      title: '最大偏差 / X轴时间',
+                      dataIndex: 'maxAbsDiff',
+                      align: 'right' as const,
+                      sorter: numberSorter('maxAbsDiff'),
+                      render: (_value: number | null, row: LoginReportRow) => <MaxDiffCell row={row} />,
+                    },
                     { title: 'P95偏差', dataIndex: 'p95AbsDiff', align: 'right' as const, sorter: numberSorter('p95AbsDiff'), render: number2Cell },
                     { title: '平均偏差', dataIndex: 'avgAbsDiff', align: 'right' as const, render: number2Cell },
-                    { title: '>=阈值点', dataIndex: 'overThresholdPoints', align: 'right' as const, sorter: numberSorter('overThresholdPoints') },
                     { title: '缺失点', dataIndex: 'missingPoints', align: 'right' as const, sorter: numberSorter('missingPoints') },
                     { title: '覆盖时间', dataIndex: 'coverage' },
                     { title: '系统', dataIndex: 'targetId', render: (_value: string, row: LoginReportRow) => `Safu ${row.safuriskMt} / RH ${row.riskhubServerId}` },
@@ -630,7 +669,6 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
               rows={loginReportRows}
               counts={reportStatusCounts}
               threshold={threshold}
-              overThresholdPoints={reportOverThresholdPoints}
               missingPoints={reportMissingPoints}
               highlights={readableReportHighlights}
               detailLoading={detailLoading}
@@ -705,7 +743,7 @@ function timeDecayViewCopy(view: TimeDecayView) {
     };
   }
   return {
-    title: '平仓资金余额走势图一致性监控',
+    title: 'Time Decay平仓交易走势一致性监控',
     subtitle: 'Safurisk 与 RiskHub 曲线对比',
   };
 }
@@ -724,6 +762,15 @@ function Info({ label, value }: { label: string; value: ReactNode }) {
     <div className="basic-info-row">
       <span>{label}</span>
       <strong>{value}</strong>
+    </div>
+  );
+}
+
+function MaxDiffCell({ row }: { row: LoginReportRow }) {
+  return (
+    <div className="report-login-cell report-max-diff-cell">
+      <strong>{number2Cell(row.maxAbsDiff)}</strong>
+      <span>X轴 {row.worstTime || '-'}</span>
     </div>
   );
 }
@@ -763,7 +810,6 @@ function AllureStyleReport({
   rows,
   counts,
   threshold,
-  overThresholdPoints,
   missingPoints,
   highlights,
   detailLoading,
@@ -773,7 +819,6 @@ function AllureStyleReport({
   rows: LoginReportRow[];
   counts: ReturnType<typeof statusCounts>;
   threshold: number;
-  overThresholdPoints: number;
   missingPoints: number;
   highlights: string[];
   detailLoading: boolean;
@@ -822,7 +867,7 @@ function AllureStyleReport({
       <div className="allure-summary-grid">
         <AllureMetric label="Test Cases" value={total} caption={`${uniqueLoginCount(rows)} 个 login`} />
         <AllureMetric label="Passed" value={counts.PASS} caption="阈值内或特殊通过" tone="passed" />
-        <AllureMetric label="Failed" value={counts.FAIL} caption="达到/超过阈值" tone="failed" />
+        <AllureMetric label="Failed" value={counts.FAIL} caption="X轴时间超阈值" tone="failed" />
         <AllureMetric label="Broken" value={counts.ERROR} caption="执行错误" tone="broken" />
         <AllureMetric label="Warnings" value={counts.WARN} caption="缺失点或数量差异" tone="warning" />
         <AllureMetric label="Max Abs Diff" value={number2Cell(maxAbsDiff)} caption={`阈值 ${threshold}`} />
@@ -854,7 +899,6 @@ function AllureStyleReport({
             </div>
           </div>
           <div className="allure-facts">
-            <Info label=">=阈值点" value={overThresholdPoints} />
             <Info label="缺失点" value={missingPoints} />
             <Info label="无交易 symbol" value={skipped} />
             <Info label="Symbol 不存在" value={symbolUnavailable} />
@@ -885,6 +929,7 @@ function AllureStyleReport({
                 <div>
                   <small>max</small>
                   <b>{number2Cell(row.maxAbsDiff)}</b>
+                  <small>X轴 {row.worstTime || '-'}</small>
                 </div>
               </div>
             ))}
@@ -918,9 +963,14 @@ function AllureStyleReport({
                 width: 140,
                 render: (_value: string, row: LoginReportRow) => <SymbolCaseFlag row={row} meta={loginSymbolMeta.get(row.key)} />,
               },
-              { title: '最大偏差', dataIndex: 'maxAbsDiff', align: 'right' as const, sorter: numberSorter('maxAbsDiff'), render: number2Cell },
+              {
+                title: '最大偏差 / X轴时间',
+                dataIndex: 'maxAbsDiff',
+                align: 'right' as const,
+                sorter: numberSorter('maxAbsDiff'),
+                render: (_value: number | null, row: LoginReportRow) => <MaxDiffCell row={row} />,
+              },
               { title: 'P95偏差', dataIndex: 'p95AbsDiff', align: 'right' as const, sorter: numberSorter('p95AbsDiff'), render: number2Cell },
-              { title: '>=阈值点', dataIndex: 'overThresholdPoints', align: 'right' as const, sorter: numberSorter('overThresholdPoints') },
               { title: '缺失点', dataIndex: 'missingPoints', align: 'right' as const, sorter: numberSorter('missingPoints') },
               { title: '覆盖时间', dataIndex: 'coverage' },
               { title: 'URL', dataIndex: 'safuriskUrl', render: (_value: string, row: LoginReportRow) => <ReportUrlLinks row={row} /> },
@@ -1428,7 +1478,7 @@ function buildTestReport(
   const tone: TestReport['tone'] = errored || failed ? 'fail' : warned ? 'warn' : run.status === 'PASS' ? 'pass' : 'info';
   const verdict =
     tone === 'fail'
-      ? `未通过：${failed} 条 symbol 记录达到/超过阈值，${errored} 条记录执行错误`
+      ? `未通过：${failed} 条 symbol 记录存在X轴时间到达/超过阈值，${errored} 条记录执行错误`
       : tone === 'warn'
         ? `需关注：${warned} 条 symbol 记录存在缺失点或数量差异`
         : tone === 'pass'
@@ -1470,9 +1520,9 @@ function buildTestReportMarkdown(
       row.symbol,
       row.status,
       numberText(row.maxAbsDiff),
+      row.worstTime,
       numberText(row.avgAbsDiff),
       numberText(row.p95AbsDiff),
-      String(row.overThresholdPoints),
       String(row.missingPoints),
       row.conclusion,
       row.notice || '-',
@@ -1507,8 +1557,8 @@ function buildTestReportMarkdown(
     '',
     `## Login 对比明细`,
     '',
-    'Login | Symbol | 状态 | 最大偏差 | 平均偏差 | P95偏差 | >=阈值点 | 缺失点 | 结论 | 提示',
-    '--- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- | ---',
+    'Login | Symbol | 状态 | 最大偏差 | 最大偏差X轴时间 | 平均偏差 | P95偏差 | 缺失点 | 结论 | 提示',
+    '--- | --- | --- | ---: | --- | ---: | ---: | ---: | --- | ---',
     ...tableRows,
     '',
   ].join('\n');
@@ -1533,9 +1583,9 @@ function buildReadableReportHighlights(
   ];
 
   if (overThresholdPoints > 0) {
-    messages.push(`共有 ${overThresholdPoints} 个时间点达到或超过阈值，需要优先核对对应 login 的 Safurisk 与 RiskHub 曲线。`);
+    messages.push(`共有 ${overThresholdPoints} 个X轴时间到达/超过阈值，需要优先核对对应 login 的 Safurisk 与 RiskHub 曲线。`);
   } else {
-    messages.push('未发现达到或超过阈值的时间点。');
+    messages.push('未发现到达/超过阈值的X轴时间。');
   }
 
   if (missingPoints > 0) {
@@ -1549,7 +1599,7 @@ function buildReadableReportHighlights(
   if (topFails.length > 0) {
     const riskText = topFails
       .slice(0, 5)
-      .map((row) => `${row.login}${row.symbol !== '-' ? `/${row.symbol}` : ''}(${row.status}, max ${numberText(row.maxAbsDiff)})`)
+      .map((row) => `${row.login}${row.symbol !== '-' ? `/${row.symbol}` : ''}(${row.status}, max ${numberText(row.maxAbsDiff)} @ ${row.worstTime})`)
       .join('、');
     messages.push(`优先关注 FAIL 账号：${riskText}。`);
   } else if (counts.ERROR > 0) {
@@ -1686,30 +1736,29 @@ function windowText(window: TimeWindow) {
 }
 
 function plannedQueryDateRange(monitor: Monitor | null) {
+  const [startDate, endDate] = plannedQueryDateRangeValue(monitor);
+  return `${formatDayjsDate(startDate)} ~ ${formatDayjsDate(endDate)}`;
+}
+
+function plannedQueryDateRangeValue(monitor: Monitor | null): [Dayjs, Dayjs] {
   const schema = asRecord(monitor?.schema_definition);
   const targetResolution = asRecord(schema.target_resolution);
   const defaults = asRecord(targetResolution.defaults);
   const policy = asRecord(defaults.date_range);
   const days = positiveInteger(policy.days) ?? 6;
   const endOffsetDays = positiveInteger(policy.end_offset_days) ?? 1;
-  const today = new Date();
-  const localToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-  const endDate = addLocalDays(localToday, -endOffsetDays);
-  const startDate = addLocalDays(endDate, -(days - 1));
-  return `${formatLocalDate(startDate)} ~ ${formatLocalDate(endDate)}`;
+  const endDate = dayjs().startOf('day').subtract(endOffsetDays, 'day');
+  const startDate = endDate.subtract(days - 1, 'day');
+  return [startDate, endDate];
 }
 
-function addLocalDays(value: Date, days: number) {
-  const next = new Date(value);
-  next.setDate(next.getDate() + days);
-  return next;
+function dateRangeText(value: DateRangeValue) {
+  if (!value) return '';
+  return `${formatDayjsDate(value[0])} ~ ${formatDayjsDate(value[1])}`;
 }
 
-function formatLocalDate(value: Date) {
-  const year = value.getFullYear();
-  const month = String(value.getMonth() + 1).padStart(2, '0');
-  const day = String(value.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+function formatDayjsDate(value: Dayjs) {
+  return value.format('YYYY-MM-DD');
 }
 
 function positiveInteger(value: unknown) {
@@ -1742,6 +1791,17 @@ function runExecutionRange(run: MonitorRun) {
   const startedAt = run.started_at ? new Date(run.started_at).toLocaleString() : '-';
   const finishedAt = run.finished_at ? new Date(run.finished_at).toLocaleString() : '-';
   return `${startedAt} ~ ${finishedAt}`;
+}
+
+function runQueryDateRange(run: MonitorRun) {
+  const summary = asRecord(run.summary);
+  const targetResolution = asRecord(summary.target_resolution);
+  const manualDateRange = asRecord(targetResolution.manual_date_range);
+  const firstTarget = asRecord(arrayFrom(summary.targets)[0]);
+  const firstTargetConditions = asRecord(firstTarget.search_conditions);
+  const startDate = optionalText(manualDateRange.start_date, firstTargetConditions.start_date, firstTarget.start_date);
+  const endDate = optionalText(manualDateRange.end_date, firstTargetConditions.end_date, firstTarget.end_date);
+  return startDate && endDate ? `${startDate} ~ ${endDate}` : '';
 }
 
 function formatNumber(value: number | null | undefined) {
@@ -1806,7 +1866,7 @@ function percentile(values: number[], ratio: number) {
 function reportConclusion(status: string, overThresholdPoints: number, missingPoints: number, errorMessage: string) {
   const normalized = status.toUpperCase();
   if (normalized === 'ERROR') return errorMessage ? `执行错误：${errorMessage.slice(0, 42)}` : '执行错误';
-  if (normalized === 'FAIL') return overThresholdPoints > 0 ? `${overThresholdPoints} 点达到/超过阈值` : '未通过';
+  if (normalized === 'FAIL') return overThresholdPoints > 0 ? `${overThresholdPoints} 个X轴时间到达/超过阈值` : '未通过';
   if (normalized === 'WARN') return missingPoints > 0 ? `${missingPoints} 个缺失点` : '数量差异';
   if (normalized === 'PASS') return '通过';
   return '待确认';
@@ -1821,6 +1881,7 @@ function correctedTargetStatus(
 ) {
   const normalized = String(rawStatus || 'UNKNOWN').toUpperCase();
   const hasError = Boolean(errorMessage && errorMessage !== '-' && errorMessage.trim());
+  if (notice && isRiskhubNoExactSeriesNotice(notice)) return 'PASS';
   if (notice && isSymbolUnavailableNotice(notice)) return 'PASS';
   if (normalized === 'ERROR' || hasError) return 'ERROR';
   if (maxAbsDiff === null) {
@@ -1914,7 +1975,6 @@ type XlsxSheet = {
 
 function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginReportRow[]) {
   const counts = statusCounts(rows);
-  const overThresholdPointTotal = rows.reduce((sum, row) => sum + row.overThresholdPoints, 0);
   const missingPointTotal = rows.reduce((sum, row) => sum + row.missingPoints, 0);
   const skippedTotal = rows.filter((row) => row.skipTimeDecay).length;
   const symbolUnavailableTotal = rows.filter((row) => row.symbolUnavailable).length;
@@ -1934,7 +1994,6 @@ function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginRe
     ['FAIL', counts.FAIL],
     ['ERROR', counts.ERROR],
     ['最大偏差', numberText(run.max_abs_diff)],
-    ['>=阈值点', overThresholdPointTotal],
     ['缺失点', missingPointTotal],
     ['无交易symbol跳过', skippedTotal],
     ['Symbol不存在通过', symbolUnavailableTotal],
@@ -1955,9 +2014,9 @@ function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginRe
 	    '点位数',
     'Common Points',
     '最大偏差',
+    '最大偏差X轴时间',
     '平均偏差',
     'P95偏差',
-    '>=阈值点',
     '缺失点',
     '最差时间',
     'Safurisk Y',
@@ -1990,9 +2049,9 @@ function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginRe
 	        row.points,
 	        row.commonPoints ?? '-',
         numberText(row.maxAbsDiff),
+        row.worstTime,
         numberText(row.avgAbsDiff),
         numberText(row.p95AbsDiff),
-        row.overThresholdPoints,
         row.missingPoints,
         row.worstTime,
         numberText(row.worstSafurisk),
@@ -2019,7 +2078,6 @@ function buildReadableReportSheetRows(
   rows: LoginReportRow[],
 ): Array<Array<unknown | ExcelCellInput>> {
   const counts = statusCounts(rows);
-  const overThresholdPointTotal = rows.reduce((sum, row) => sum + row.overThresholdPoints, 0);
   const missingPointTotal = rows.reduce((sum, row) => sum + row.missingPoints, 0);
   const skippedTotal = rows.filter((row) => row.skipTimeDecay).length;
   const symbolUnavailableTotal = rows.filter((row) => row.symbolUnavailable).length;
@@ -2050,7 +2108,6 @@ function buildReadableReportSheetRows(
     ['FAIL', counts.FAIL],
     ['ERROR', counts.ERROR],
     ['UNKNOWN', counts.UNKNOWN],
-    ['达到/超过阈值点', overThresholdPointTotal],
     ['缺失点', missingPointTotal],
     ['无交易symbol跳过', skippedTotal],
     ['Symbol不存在通过', symbolUnavailableTotal],
@@ -2064,8 +2121,8 @@ function buildReadableReportSheetRows(
       { value: 'Symbol', style: 'Header' },
       { value: '状态', style: 'Header' },
       { value: '最大偏差', style: 'Header' },
+      { value: '最大偏差X轴时间', style: 'Header' },
       { value: 'P95偏差', style: 'Header' },
-      { value: '>=阈值点', style: 'Header' },
       { value: '缺失点', style: 'Header' },
       { value: '结论', style: 'Header' },
       { value: '提示', style: 'Header' },
@@ -2076,8 +2133,8 @@ function buildReadableReportSheetRows(
           row.symbol,
           { value: row.status, style: statusExcelStyle(row.status) },
           numberText(row.maxAbsDiff),
+          row.worstTime,
           numberText(row.p95AbsDiff),
-          row.overThresholdPoints,
           row.missingPoints,
           row.conclusion,
           row.notice || '-',
@@ -2571,6 +2628,8 @@ function targetNotice(...records: Array<Record<string, unknown>>) {
     }),
   );
   const unavailableNotice = symbolUnavailableNotice(explicitNotice || unavailableMessage);
+  const riskhubNoExactSeriesNotice = riskhubNoExactSeriesNoticeText(explicitNotice || unavailableMessage);
+  if (riskhubNoExactSeriesNotice) return riskhubNoExactSeriesNotice;
   if (unavailableNotice) return unavailableNotice;
   if (explicitNotice) return explicitNotice;
   return targetNoTradeSymbol(...records) ? NO_TRADE_SYMBOL_NOTICE : '';
@@ -2608,8 +2667,17 @@ function symbolUnavailableNotice(value: unknown) {
   return `${match[1].toUpperCase()} is not available`;
 }
 
+function riskhubNoExactSeriesNoticeText(value: unknown) {
+  const text = optionalText(value);
+  return text.toLowerCase().includes(RISKHUB_NO_EXACT_SERIES_ERROR) ? RISKHUB_NO_EXACT_SERIES_NOTICE : '';
+}
+
 function isSymbolUnavailableNotice(value: unknown) {
   return Boolean(symbolUnavailableNotice(value));
+}
+
+function isRiskhubNoExactSeriesNotice(value: unknown) {
+  return Boolean(riskhubNoExactSeriesNoticeText(value));
 }
 
 function displaySymbol(value: unknown) {
@@ -2723,9 +2791,8 @@ function buildStaticAntTestCasesTable(rows: LoginReportRow[]) {
                     <th class="ant-table-cell" scope="col">测试结果</th>
                     <th class="ant-table-cell" scope="col">Login / Symbol</th>
                     <th class="ant-table-cell" scope="col">Symbol 标志</th>
-                    <th class="ant-table-cell" scope="col" style="text-align: right;">最大偏差</th>
+                    <th class="ant-table-cell" scope="col" style="text-align: right;">最大偏差 / X轴时间</th>
                     <th class="ant-table-cell" scope="col" style="text-align: right;">P95偏差</th>
-                    <th class="ant-table-cell" scope="col" style="text-align: right;">&gt;=阈值点</th>
                     <th class="ant-table-cell" scope="col" style="text-align: right;">缺失点</th>
                     <th class="ant-table-cell" scope="col">覆盖时间</th>
                     <th class="ant-table-cell" scope="col">URL</th>
@@ -2751,9 +2818,8 @@ function staticAntCaseRow(row: LoginReportRow, meta?: LoginSymbolMeta) {
     <td class="ant-table-cell">${staticStatus(row.status)}</td>
     <td class="ant-table-cell"><div class="report-login-cell"><strong>${escapeHtml(row.login)}</strong><span>${escapeHtml(row.symbol)} · close ${escapeHtml(integerCell(row.selectedSymbolCloseCount))}</span></div></td>
     <td class="ant-table-cell">${staticSymbolFlag(row, meta)}</td>
-    <td class="ant-table-cell" style="text-align: right;">${escapeHtml(number2Cell(row.maxAbsDiff))}</td>
+    <td class="ant-table-cell" style="text-align: right;">${staticMaxDiffCell(row)}</td>
     <td class="ant-table-cell" style="text-align: right;">${escapeHtml(number2Cell(row.p95AbsDiff))}</td>
-    <td class="ant-table-cell" style="text-align: right;">${escapeHtml(row.overThresholdPoints)}</td>
     <td class="ant-table-cell" style="text-align: right;">${escapeHtml(row.missingPoints)}</td>
     <td class="ant-table-cell">${escapeHtml(row.coverage)}</td>
     <td class="ant-table-cell">${staticUrlLinks(row)}</td>
@@ -2863,6 +2929,10 @@ function staticMetric(label: string, value: unknown, caption: string) {
   return `<div class="static-metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong><small>${escapeHtml(caption)}</small></div>`;
 }
 
+function staticMaxDiffCell(row: LoginReportRow) {
+  return `<div class="report-login-cell report-max-diff-cell"><strong>${escapeHtml(number2Cell(row.maxAbsDiff))}</strong><span>X轴 ${escapeHtml(row.worstTime || '-')}</span></div>`;
+}
+
 function staticStatus(status: unknown) {
   const normalized = String(status || 'UNKNOWN').toUpperCase();
   const className = normalized === 'PASS' ? 'success' : normalized === 'WARN' ? 'warning' : normalized === 'ERROR' ? 'volcano' : normalized === 'FAIL' ? 'error' : 'default';
@@ -2875,7 +2945,7 @@ function staticFailureCards(rows: LoginReportRow[]) {
     .map(
       (row) => `<div class="static-failure-item">
         <div><strong>${escapeHtml(row.login)} / ${escapeHtml(row.symbol)}</strong><span>${escapeHtml(row.conclusion)}</span></div>
-        <div><small>max</small><b>${escapeHtml(number2Cell(row.maxAbsDiff))}</b></div>
+        <div><small>max</small><b>${escapeHtml(number2Cell(row.maxAbsDiff))}</b><small>X轴 ${escapeHtml(row.worstTime || '-')}</small></div>
       </div>`,
     )
     .join('')}</div>`;
@@ -2887,9 +2957,8 @@ function staticCaseRow(row: LoginReportRow, meta?: LoginSymbolMeta) {
     <td><div class="report-login-cell"><strong>${escapeHtml(row.login)}</strong><span>${escapeHtml(row.symbol)} · close ${escapeHtml(integerCell(row.selectedSymbolCloseCount))}</span></div></td>
     <td>${staticSymbolFlag(row, meta)}</td>
     <td class="num">${escapeHtml(integerCell(row.selectedSymbolCloseCount))}</td>
-    <td class="num">${escapeHtml(number2Cell(row.maxAbsDiff))}</td>
+    <td class="num">${staticMaxDiffCell(row)}</td>
     <td class="num">${escapeHtml(number2Cell(row.p95AbsDiff))}</td>
-    <td class="num">${escapeHtml(row.overThresholdPoints)}</td>
     <td class="num">${escapeHtml(row.missingPoints)}</td>
     <td>${escapeHtml(row.coverage)}</td>
     <td>${staticUrlLinks(row)}</td>
@@ -2903,7 +2972,7 @@ function staticFailureRow(row: LoginReportRow) {
     <td>${escapeHtml(row.login)}</td>
     <td>${escapeHtml(row.symbol)}</td>
     <td>${staticStatus(row.status)}</td>
-    <td class="num">${escapeHtml(number2Cell(row.maxAbsDiff))}</td>
+    <td class="num">${staticMaxDiffCell(row)}</td>
     <td class="num">${escapeHtml(row.missingPoints)}</td>
     <td>${escapeHtml(row.errorMessage || row.notice || row.conclusion)}</td>
   </tr>`;

@@ -1111,7 +1111,16 @@ async def run_monitor_endpoint(
         raise HTTPException(status_code=404, detail="Monitor not found")
     if not monitor.enabled:
         raise HTTPException(status_code=400, detail="Monitor is disabled")
-    return await run_monitor(db, monitor, trigger=(payload.trigger if payload else "manual"))
+    try:
+        return await run_monitor(
+            db,
+            monitor,
+            trigger=(payload.trigger if payload else "manual"),
+            start_date=(payload.start_date if payload else None),
+            end_date=(payload.end_date if payload else None),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.get("/runs", response_model=list[RunOut])
