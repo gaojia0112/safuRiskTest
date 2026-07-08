@@ -57,7 +57,14 @@ DIMENSION_KEYS = [
     "long_lots",
     "short_lots",
     "selected_symbol_close_count",
+    "selected_symbol_count",
+    "safurisk_symbol_count",
+    "safurisk_symbol_close_count",
+    "riskhub_symbol_count",
     "position",
+    "position_label",
+    "safurisk_order_type",
+    "riskhub_action",
 ]
 
 
@@ -65,11 +72,38 @@ _RISKHUB_SERVER_ID_CACHE: dict[str, int] = {}
 NO_TRADE_SYMBOL_PLACEHOLDER = "__NO_SYMBOL__"
 NO_TRADE_SYMBOL_SKIP_REASON = "此用户当前无交易symbol"
 SAFURISK_TIME_DECAY_SYMBOLS_PATH = "/api/reports/client-financials/time-decay/symbols"
+TIME_DECAY_POSITION_MODES = [
+    {
+        "position": "close",
+        "label": "close",
+        "safurisk_order_type": 2,
+        "safurisk_position": "close",
+        "riskhub_action": 0,
+        "riskhub_position": "close",
+    },
+    {
+        "position": "open",
+        "label": "open",
+        "safurisk_order_type": 1,
+        "safurisk_position": "open",
+        "riskhub_action": 1,
+        "riskhub_position": "open",
+    },
+    {
+        "position": "close&open",
+        "label": "close&open",
+        "safurisk_order_type": 0,
+        "safurisk_position": "close&open",
+        "riskhub_action": "0,1",
+        "riskhub_position": "close&open",
+    },
+]
 
 
 def resolve_monitor_targets(
     monitor: Monitor,
     date_range_override: dict[str, str] | None = None,
+    runtime_include_logins: list[dict[str, Any]] | None = None,
 ) -> TargetResolution:
     schema = monitor.schema_definition or {}
     config = schema.get("target_resolution") or {}
@@ -94,6 +128,7 @@ def resolve_monitor_targets(
                 warnings=warnings,
             )
         elif source_type == "safurisk_overview_api":
+            source = _with_runtime_include_logins(source, runtime_include_logins)
             raw_targets, source_mode = _resolve_safurisk_overview_targets(
                 source=source,
                 warnings=warnings,
@@ -139,6 +174,7 @@ def resolve_monitor_targets(
         _apply_manual_date_range_override(resolved, date_range_override)
 
     resolved = _expand_safurisk_time_decay_symbols(resolved, warnings)
+    resolved = _expand_time_decay_positions(resolved)
     deduped = _dedupe_targets(resolved)
     stats = target_dimension_stats(deduped)
     stats["by_target_source_mode"] = _count_by_dimension(deduped, "target_source_mode")
@@ -150,6 +186,31 @@ def resolve_monitor_targets(
         stats=stats,
         warnings=warnings,
     )
+
+
+def _with_runtime_include_logins(
+    source: dict[str, Any],
+    runtime_include_logins: list[dict[str, Any]] | None,
+) -> dict[str, Any]:
+    if not runtime_include_logins:
+        return source
+
+    merged = dict(source)
+    configured_items = list(source.get("include_logins") or source.get("extra_logins") or [])
+    configured_specs = _included_overview_login_specs({"include_logins": configured_items})
+    for item in runtime_include_logins:
+        if not isinstance(item, dict):
+            continue
+        login = _string_value(item.get("login"))
+        if not login:
+            continue
+        configured_specs[login] = {
+            **configured_specs.get(login, {}),
+            **item,
+            "runtime": True,
+        }
+    merged["include_logins"] = list(configured_specs.values())
+    return merged
 
 
 def target_dimension_stats(targets: list[dict[str, Any]]) -> dict[str, Any]:
@@ -344,6 +405,102 @@ def _target_for_expanded_symbol(
     return target
 
 
+def _expand_time_decay_positions(targets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    expanded: list[dict[str, Any]] = []
+    for target in targets:
+        if not _should_expand_time_decay_positions(target):
+            expanded.append(target)
+            continue
+        allowed_modes = _position_modes_from_value(target.get("position_modes"))
+        for mode in TIME_DECAY_POSITION_MODES:
+            if allowed_modes and str(mode["position"]) not in allowed_modes:
+                continue
+            expanded.append(_target_for_position_mode(target, mode))
+    return expanded
+
+
+def _should_expand_time_decay_positions(target: dict[str, Any]) -> bool:
+    if target.get("skip_time_decay"):
+        return False
+    return {"login", "symbol", "safurisk_mt", "riskhub_server_id"}.issubset(target)
+
+
+def _target_for_position_mode(base_target: dict[str, Any], mode: dict[str, Any]) -> dict[str, Any]:
+    target = deepcopy(base_target)
+    position = str(mode["position"])
+    target["position"] = position
+    target["position_label"] = str(mode["label"])
+    target["position_mode"] = position
+    target["target_id"] = f"{base_target['target_id']}_{_target_id_part(position)}"
+
+    target.setdefault("safurisk", {})
+    target["safurisk"]["order_type"] = int(mode["safurisk_order_type"])
+    target["safurisk"]["position"] = str(mode["safurisk_position"])
+
+    target.setdefault("riskhub", {})
+    target["riskhub"]["action"] = mode["riskhub_action"]
+    target["riskhub"]["position"] = str(mode["riskhub_position"])
+
+    dimensions = dict(target.get("dimensions") or {})
+    dimensions["position"] = position
+    dimensions["position_label"] = str(mode["label"])
+    dimensions["safurisk_order_type"] = int(mode["safurisk_order_type"])
+    dimensions["riskhub_action"] = str(mode["riskhub_action"])
+    target["dimensions"] = target_dimensions({**target, "dimensions": dimensions})
+    return target
+
+
+def _target_id_part(value: Any) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "_", str(value or "unknown")).strip("_").lower() or "unknown"
+
+
+def _included_overview_login_specs(source: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    raw_items = source.get("include_logins") or source.get("extra_logins") or []
+    specs: dict[str, dict[str, Any]] = {}
+    for item in raw_items:
+        if isinstance(item, dict):
+            login = _string_value(item.get("login"))
+            spec = dict(item)
+        else:
+            login = _string_value(item)
+            spec = {"login": login}
+        if not login:
+            continue
+        specs[login] = spec
+    return specs
+
+
+def _apply_included_overview_login_spec(row: dict[str, Any], spec: dict[str, Any]) -> None:
+    position_modes = _position_modes_from_value(spec.get("position_modes") or spec.get("positions"))
+    if position_modes:
+        row["__position_modes"] = position_modes
+    if spec.get("symbol") and not _first_string_value(row, ["symbol", "coreSym", "core_sym"]):
+        row["symbol"] = spec["symbol"]
+    if spec.get("safurisk_mt") and not _positive_int(_first_present(row, ["mt", "mtServer", "safurisk_mt", "server_id"])):
+        row["mt"] = spec["safurisk_mt"]
+
+
+def _position_modes_from_value(value: Any) -> list[str]:
+    if value is None or value == "":
+        return []
+    values = value if isinstance(value, list) else [value]
+    modes: list[str] = []
+    for item in values:
+        text = str(item or "").strip().lower().replace("_", "&")
+        aliases = {
+            "close": "close",
+            "open": "open",
+            "close&open": "close&open",
+            "open&close": "close&open",
+            "close-open": "close&open",
+            "open-close": "close&open",
+        }
+        mode = aliases.get(text)
+        if mode and mode not in modes:
+            modes.append(mode)
+    return modes
+
+
 def _symbol_close_count(item: dict[str, Any]) -> int | None:
     for key in ("count", "close_count", "closeCount", "total", "value"):
         value = _positive_int(item.get(key))
@@ -383,12 +540,40 @@ def _resolve_safurisk_overview_targets(
         selected_logins.append(login)
         selected_login_set.add(login)
 
+    included_login_specs = _included_overview_login_specs(source)
+    extra_included_login_set: set[str] = set()
+    for login, spec in included_login_specs.items():
+        if login in selected_login_set:
+            continue
+        selected_logins.append(login)
+        selected_login_set.add(login)
+        extra_included_login_set.add(login)
+
     login_rank = {login: index + 1 for index, login in enumerate(selected_logins)}
-    rows_for_selected_logins = [
-        row
-        for row in sorted_rows
-        if _string_value(_first_present(row, ["login", "account_login", "mt_login"])) in selected_login_set
-    ]
+    rows_for_selected_logins: list[dict[str, Any]] = []
+    found_logins: set[str] = set()
+    for row in sorted_rows:
+        login = _string_value(_first_present(row, ["login", "account_login", "mt_login"]))
+        if login not in selected_login_set:
+            continue
+        found_logins.add(login)
+        row_copy = dict(row)
+        if login in extra_included_login_set:
+            _apply_included_overview_login_spec(row_copy, included_login_specs.get(login) or {})
+        rows_for_selected_logins.append(row_copy)
+    for login in selected_logins:
+        if login in found_logins or login not in included_login_specs:
+            continue
+        spec = included_login_specs[login]
+        synthetic_row = {
+            "login": login,
+            "symbol": spec.get("symbol") or source.get("default_symbol") or "GBPUSD",
+            "mt": spec.get("safurisk_mt") or source.get("safurisk_mt"),
+            "netLots": spec.get("net_lots") or 0,
+            "source": "manual_include_logins",
+        }
+        _apply_included_overview_login_spec(synthetic_row, spec)
+        rows_for_selected_logins.append(synthetic_row)
     rows_for_selected_logins.sort(
         key=lambda row: (
             login_rank.get(_string_value(_first_present(row, ["login", "account_login", "mt_login"])), 0),
@@ -422,6 +607,7 @@ def _resolve_safurisk_overview_targets(
         long_lots = _number_value(row.get("longLots"))
         short_lots = _number_value(row.get("shortLots"))
         skip_reason = NO_TRADE_SYMBOL_SKIP_REASON if skip_time_decay else None
+        position_modes = _position_modes_from_value(row.get("__position_modes"))
         targets.append(
             _with_overview_source(
                 {
@@ -436,6 +622,7 @@ def _resolve_safurisk_overview_targets(
                     "net_lots": net_lots,
                     "long_lots": long_lots,
                     "short_lots": short_lots,
+                    **({"position_modes": position_modes} if position_modes else {}),
                     "source_rank": login_rank.get(login),
                     "symbol_rank": sum(1 for item in targets if item.get("login") == login) + 1,
                     "overview_row_id": row.get("id"),

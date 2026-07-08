@@ -875,7 +875,18 @@ def _report_row(target: dict[str, Any], target_report: dict[str, Any] | None) ->
     p95_abs_diff = _number(target.get("p95_abs_diff"))
     over_threshold_points = int(target.get("abnormal_points") or summary.get("abnormal_points") or 0)
     missing_points = int(target.get("missing_points") or summary.get("missing_points") or 0)
-    selected_symbol_close_count = target.get("selected_symbol_close_count") or dimensions.get("selected_symbol_close_count")
+    selected_symbol_count = (
+        target.get("selected_symbol_count")
+        or target.get("selected_symbol_close_count")
+        or dimensions.get("selected_symbol_count")
+        or dimensions.get("selected_symbol_close_count")
+    )
+    safurisk_symbol_close_count = (
+        target.get("safurisk_symbol_close_count")
+        or target.get("selected_symbol_close_count")
+        or dimensions.get("safurisk_symbol_close_count")
+        or dimensions.get("selected_symbol_close_count")
+    )
     notice = str(target.get("notice") or target.get("skip_reason") or dimensions.get("notice") or "")
     error_message = str(target.get("error_message") or summary.get("error_message") or "")
     if _is_riskhub_no_exact_series(error_message or notice):
@@ -895,7 +906,9 @@ def _report_row(target: dict[str, Any], target_report: dict[str, Any] | None) ->
         "date_range": f"{start_date} ~ {end_date}",
         "safurisk_mt": search_conditions.get("safurisk_mt") or dimensions.get("safurisk_mt") or target.get("safurisk_mt") or "-",
         "riskhub_server_id": search_conditions.get("riskhub_server_id") or dimensions.get("riskhub_server_id") or target.get("riskhub_server_id") or "-",
-        "selected_symbol_close_count": _int_or_dash(selected_symbol_close_count),
+        "selected_symbol_close_count": _int_or_dash(selected_symbol_count),
+        "selected_symbol_count": _int_or_dash(selected_symbol_count),
+        "safurisk_symbol_close_count": _int_or_dash(safurisk_symbol_close_count),
         "points": int(summary.get("points") or target.get("compared_points") or 0),
         "max_abs_diff": max_abs_diff,
         "p95_abs_diff": p95_abs_diff,
@@ -1010,7 +1023,7 @@ def _render_time_decay_html(payload: dict[str, Any]) -> str:
         <table data-paginated-table="time-decay-cases" data-page-size="12">
           <thead>
             <tr>
-              <th>测试结果</th><th>Login</th><th>Symbol</th><th>Symbol 标志</th><th class="num">Close</th>
+              <th>测试结果</th><th>Login</th><th>Symbol</th><th>Symbol 标志</th><th class="num">Safu close数量</th>
               <th class="num">Max Abs Diff</th><th class="num">P95</th>
               <th class="num">缺失点</th><th>结论</th><th>提示</th>
             </tr>
@@ -1059,7 +1072,7 @@ def _case_row(row: dict[str, Any], login_symbol_counts: dict[str, int], symbol_p
         f"<td>{_escape(row['login'])}</td>"
         f"<td>{_escape(row['symbol'])}</td>"
         f"<td><span class=\"flag {flag_class}\">{_escape(flag)}</span></td>"
-        f"<td class=\"num\">{_escape(row['selected_symbol_close_count'])}</td>"
+        f"<td class=\"num\">{_escape(row['safurisk_symbol_close_count'])}</td>"
         f"<td class=\"num\">{_escape(_format_number(row['max_abs_diff']))}</td>"
         f"<td class=\"num\">{_escape(_format_number(row['p95_abs_diff']))}</td>"
         f"<td class=\"num\">{_escape(row['missing_points'])}</td>"

@@ -3032,7 +3032,15 @@ a {
   min-width: 0;
 }
 
-.time-decay-run-range > span {
+.time-decay-manual-login {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  min-width: 0;
+}
+
+.time-decay-run-range > span,
+.time-decay-manual-login > span {
   flex: 0 0 auto;
   color: #667386;
   font-size: 12px;
@@ -3041,6 +3049,11 @@ a {
 
 .time-decay-run-range .ant-picker {
   width: 250px;
+  max-width: 100%;
+}
+
+.time-decay-manual-login .ant-input-affix-wrapper {
+  width: 230px;
   max-width: 100%;
 }
 
@@ -3511,7 +3524,7 @@ a {
   display: flex;
   flex-direction: column;
   gap: 3px;
-  min-width: 150px;
+  min-width: 112px;
 }
 
 .report-login-cell strong {
@@ -3526,9 +3539,52 @@ a {
   white-space: nowrap;
 }
 
+.static-threshold-details {
+  max-width: 100%;
+  color: #172033;
+  font-size: 12px;
+}
+
+.static-threshold-details summary {
+  color: #b42318;
+  cursor: pointer;
+  font-weight: 760;
+}
+
+.static-threshold-details p {
+  margin: 6px 0 0;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.threshold-detail-list {
+  display: grid;
+  gap: 4px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.threshold-detail-list span {
+  display: block;
+  color: #475467;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.static-threshold-expand-row .ant-table-cell {
+  padding: 8px 18px 12px !important;
+  background: #f8fbfd;
+}
+
+.static-threshold-expand-row .static-threshold-details {
+  padding-left: 8px;
+  border-left: 3px solid rgba(180, 35, 24, 0.22);
+}
+
 .report-max-diff-cell {
   align-items: flex-end;
-  min-width: 96px;
+  min-width: 82px;
 }
 
 .symbol-case-flag {
@@ -4095,11 +4151,17 @@ a {
     width: 100%;
   }
 
-  .time-decay-run-range {
+  .time-decay-run-range,
+  .time-decay-manual-login {
     width: 100%;
   }
 
   .time-decay-run-range .ant-picker {
+    flex: 1;
+    width: auto;
+  }
+
+  .time-decay-manual-login .ant-input-affix-wrapper {
     flex: 1;
     width: auto;
   }

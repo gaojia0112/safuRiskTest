@@ -1118,6 +1118,8 @@ async def run_monitor_endpoint(
             trigger=(payload.trigger if payload else "manual"),
             start_date=(payload.start_date if payload else None),
             end_date=(payload.end_date if payload else None),
+            position_mode=(payload.position_mode if payload else None),
+            manual_logins=(payload.manual_logins if payload else None),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1368,7 +1370,7 @@ def _build_time_decay_login_report_xls(report: dict[str, Any], rows: list[Any]) 
         "状态",
         "Position",
         "Net Lots",
-        "Close 数量",
+        "Safu close数量",
         "Safurisk MT",
         "RiskHub Server",
         "日期范围",
@@ -1398,7 +1400,7 @@ def _build_time_decay_login_report_xls(report: dict[str, Any], rows: list[Any]) 
             row.get("status") or "-",
             row.get("position") or "-",
             _number_or_text(row.get("netLots")),
-            _number_or_text(row.get("selectedSymbolCloseCount")),
+            _number_or_text(row.get("safuriskSymbolCloseCount") or row.get("selectedSymbolCloseCount")),
             row.get("safuriskMt") or "-",
             row.get("riskhubServerId") or "-",
             row.get("dateRange") or "-",
@@ -1423,7 +1425,7 @@ def _build_time_decay_login_report_xls(report: dict[str, Any], rows: list[Any]) 
 
     _set_xls_widths(
         sheet,
-        [8, 38, 16, 12, 12, 12, 12, 14, 16, 24, 10, 14, 12, 12, 12, 12, 10, 12, 12, 12, 14, 42, 30, 60, 72, 72],
+        [8, 38, 16, 12, 12, 12, 16, 14, 16, 24, 10, 14, 12, 12, 12, 12, 10, 12, 12, 12, 14, 42, 30, 60, 72, 72],
     )
 
     output = BytesIO()

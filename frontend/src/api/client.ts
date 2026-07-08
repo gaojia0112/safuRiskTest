@@ -31,6 +31,8 @@ export type SaveReportResponse = {
 export type RunMonitorPayload = {
   start_date?: string;
   end_date?: string;
+  position_mode?: string;
+  manual_logins?: string[];
 };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {

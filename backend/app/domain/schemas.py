@@ -261,6 +261,8 @@ class RunRequest(BaseModel):
     trigger: str = "manual"
     start_date: str | None = None
     end_date: str | None = None
+    position_mode: str | None = None
+    manual_logins: list[str] | None = None
 
 
 class SchemaPreviewRequest(BaseModel):

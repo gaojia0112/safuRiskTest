@@ -29,7 +29,9 @@ export default function App() {
           inlineIndent={16}
           defaultOpenKeys={[
             'time-decay-module',
-            'time-decay-curve-submodule',
+            'time-decay-close-submodule',
+            'time-decay-open-submodule',
+            'time-decay-close-open-submodule',
             'safu-alter-module',
             'safu-alter-case-submodule',
             'safu-alter-trade-records-submodule',
@@ -44,31 +46,85 @@ export default function App() {
               label: 'Time Decay',
               children: [
                 {
-                  key: 'time-decay-curve-submodule',
+                  key: 'time-decay-close-submodule',
                   icon: <LineChart size={16} />,
-                  label: '曲线对比',
+                  label: 'Close 执行对比',
                   children: [
                     {
-                      key: 'time-decay-overview',
+                      key: 'time-decay-close-overview',
                       icon: <GitCompareArrows size={16} />,
-                      label: <Link to="/time-decay">对比执行</Link>,
+                      label: <Link to="/time-decay/close">对比执行</Link>,
                     },
                     {
-                      key: 'time-decay-allure-report',
+                      key: 'time-decay-close-allure-report',
                       icon: <FileText size={16} />,
-                      label: <Link to="/time-decay/allure-report">报告</Link>,
+                      label: <Link to="/time-decay/close/allure-report">测试报告</Link>,
+                    },
+                    {
+                      key: 'time-decay-close-xy-detail',
+                      icon: <Table2 size={16} />,
+                      label: <Link to="/time-decay/close/xy-detail">X-Y 明细</Link>,
+                    },
+                    {
+                      key: 'time-decay-close-login-report',
+                      icon: <FileSpreadsheet size={16} />,
+                      label: <Link to="/time-decay/close/login-report">Login 报表</Link>,
                     },
                   ],
                 },
                 {
-                  key: 'time-decay-xy-detail',
-                  icon: <Table2 size={16} />,
-                  label: <Link to="/time-decay/xy-detail">X-Y 对比明细</Link>,
+                  key: 'time-decay-open-submodule',
+                  icon: <LineChart size={16} />,
+                  label: 'Open 执行对比',
+                  children: [
+                    {
+                      key: 'time-decay-open-overview',
+                      icon: <GitCompareArrows size={16} />,
+                      label: <Link to="/time-decay/open">对比执行</Link>,
+                    },
+                    {
+                      key: 'time-decay-open-allure-report',
+                      icon: <FileText size={16} />,
+                      label: <Link to="/time-decay/open/allure-report">测试报告</Link>,
+                    },
+                    {
+                      key: 'time-decay-open-xy-detail',
+                      icon: <Table2 size={16} />,
+                      label: <Link to="/time-decay/open/xy-detail">X-Y 明细</Link>,
+                    },
+                    {
+                      key: 'time-decay-open-login-report',
+                      icon: <FileSpreadsheet size={16} />,
+                      label: <Link to="/time-decay/open/login-report">Login 报表</Link>,
+                    },
+                  ],
                 },
                 {
-                  key: 'time-decay-login-report',
-                  icon: <FileSpreadsheet size={16} />,
-                  label: <Link to="/time-decay/login-report">Login time decay对比报表</Link>,
+                  key: 'time-decay-close-open-submodule',
+                  icon: <LineChart size={16} />,
+                  label: 'Close&Open 执行对比',
+                  children: [
+                    {
+                      key: 'time-decay-close-open-overview',
+                      icon: <GitCompareArrows size={16} />,
+                      label: <Link to="/time-decay/close-open">对比执行</Link>,
+                    },
+                    {
+                      key: 'time-decay-close-open-allure-report',
+                      icon: <FileText size={16} />,
+                      label: <Link to="/time-decay/close-open/allure-report">测试报告</Link>,
+                    },
+                    {
+                      key: 'time-decay-close-open-xy-detail',
+                      icon: <Table2 size={16} />,
+                      label: <Link to="/time-decay/close-open/xy-detail">X-Y 明细</Link>,
+                    },
+                    {
+                      key: 'time-decay-close-open-login-report',
+                      icon: <FileSpreadsheet size={16} />,
+                      label: <Link to="/time-decay/close-open/login-report">Login 报表</Link>,
+                    },
+                  ],
                 },
               ],
             },
@@ -163,14 +219,26 @@ export default function App() {
         </Header>
         <Content className="content basic-content">
           <Routes>
-            <Route path="/" element={<Navigate to="/time-decay" replace />} />
-            <Route path="/dashboard" element={<Navigate to="/time-decay" replace />} />
-            <Route path="/monitors" element={<Navigate to="/time-decay" replace />} />
-            <Route path="/monitors/:id" element={<Navigate to="/time-decay" replace />} />
-            <Route path="/time-decay" element={<TimeDecayCompare view="overview" />} />
-            <Route path="/time-decay/login-report" element={<TimeDecayCompare view="login-report" />} />
-            <Route path="/time-decay/allure-report" element={<TimeDecayCompare view="allure-report" />} />
-            <Route path="/time-decay/xy-detail" element={<TimeDecayCompare view="xy-detail" />} />
+            <Route path="/" element={<Navigate to="/time-decay/close" replace />} />
+            <Route path="/dashboard" element={<Navigate to="/time-decay/close" replace />} />
+            <Route path="/monitors" element={<Navigate to="/time-decay/close" replace />} />
+            <Route path="/monitors/:id" element={<Navigate to="/time-decay/close" replace />} />
+            <Route path="/time-decay" element={<Navigate to="/time-decay/close" replace />} />
+            <Route path="/time-decay/login-report" element={<Navigate to="/time-decay/close/login-report" replace />} />
+            <Route path="/time-decay/allure-report" element={<Navigate to="/time-decay/close/allure-report" replace />} />
+            <Route path="/time-decay/xy-detail" element={<Navigate to="/time-decay/close/xy-detail" replace />} />
+            <Route path="/time-decay/close" element={<TimeDecayCompare view="overview" positionMode="close" />} />
+            <Route path="/time-decay/close/login-report" element={<TimeDecayCompare view="login-report" positionMode="close" />} />
+            <Route path="/time-decay/close/allure-report" element={<TimeDecayCompare view="allure-report" positionMode="close" />} />
+            <Route path="/time-decay/close/xy-detail" element={<TimeDecayCompare view="xy-detail" positionMode="close" />} />
+            <Route path="/time-decay/open" element={<TimeDecayCompare view="overview" positionMode="open" />} />
+            <Route path="/time-decay/open/login-report" element={<TimeDecayCompare view="login-report" positionMode="open" />} />
+            <Route path="/time-decay/open/allure-report" element={<TimeDecayCompare view="allure-report" positionMode="open" />} />
+            <Route path="/time-decay/open/xy-detail" element={<TimeDecayCompare view="xy-detail" positionMode="open" />} />
+            <Route path="/time-decay/close-open" element={<TimeDecayCompare view="overview" positionMode="close&open" />} />
+            <Route path="/time-decay/close-open/login-report" element={<TimeDecayCompare view="login-report" positionMode="close&open" />} />
+            <Route path="/time-decay/close-open/allure-report" element={<TimeDecayCompare view="allure-report" positionMode="close&open" />} />
+            <Route path="/time-decay/close-open/xy-detail" element={<TimeDecayCompare view="xy-detail" positionMode="close&open" />} />
             <Route path="/alter-alert" element={<Navigate to="/safu-alter" replace />} />
             <Route path="/safu-alter" element={<Alerts view="overview" />} />
             <Route path="/safu-alter/allure-report" element={<Alerts view="allure-report" />} />
@@ -178,7 +246,7 @@ export default function App() {
             <Route path="/safu-alter/trade-records/report" element={<SafuTradeRecords view="report" />} />
             <Route path="/active-traders" element={<ActiveTraders view="overview" />} />
             <Route path="/active-traders/report" element={<ActiveTraders view="report" />} />
-            <Route path="*" element={<Navigate to="/time-decay" replace />} />
+            <Route path="*" element={<Navigate to="/time-decay/close" replace />} />
           </Routes>
         </Content>
       </Layout>
@@ -193,10 +261,11 @@ function selectedMenuKey(pathname: string) {
   if (pathname.startsWith('/safu-alter/trade-records')) return 'safu-alter-trade-records';
   if (pathname.startsWith('/safu-alter/allure-report')) return 'safu-alter-allure-report';
   if (pathname.startsWith('/alter-alert') || pathname.startsWith('/safu-alter')) return 'safu-alter-overview';
-  if (pathname.startsWith('/time-decay/login-report')) return 'time-decay-login-report';
-  if (pathname.startsWith('/time-decay/allure-report')) return 'time-decay-allure-report';
-  if (pathname.startsWith('/time-decay/xy-detail')) return 'time-decay-xy-detail';
-  return 'time-decay-overview';
+  const modeKey = timeDecayModeKey(pathname);
+  if (pathname.includes('/login-report')) return `time-decay-${modeKey}-login-report`;
+  if (pathname.includes('/xy-detail')) return `time-decay-${modeKey}-xy-detail`;
+  if (pathname.includes('/allure-report')) return `time-decay-${modeKey}-allure-report`;
+  return `time-decay-${modeKey}-overview`;
 }
 
 function topbarTitleFor(selectedKey: string) {
@@ -206,8 +275,22 @@ function topbarTitleFor(selectedKey: string) {
   if (selectedKey === 'safu-alter-allure-report') return 'Safu Alter · 报告';
   if (selectedKey === 'safu-alter-trade-records') return 'Safu Alter · 平仓交易记录对比';
   if (selectedKey === 'safu-alter-trade-records-report') return 'Safu Alter · 平仓交易记录报告';
-  if (selectedKey === 'time-decay-login-report') return 'Time Decay · Login time decay对比报表';
-  if (selectedKey === 'time-decay-allure-report') return 'Time Decay · 报告';
-  if (selectedKey === 'time-decay-xy-detail') return 'Time Decay · X-Y 对比明细';
-  return 'Time Decay · 曲线对比';
+  if (selectedKey === 'time-decay-open-login-report') return 'Time Decay · Open Login 报表';
+  if (selectedKey === 'time-decay-close-open-login-report') return 'Time Decay · Close&Open Login 报表';
+  if (selectedKey === 'time-decay-close-login-report') return 'Time Decay · Close Login 报表';
+  if (selectedKey === 'time-decay-open-xy-detail') return 'Time Decay · Open X-Y 明细';
+  if (selectedKey === 'time-decay-close-open-xy-detail') return 'Time Decay · Close&Open X-Y 明细';
+  if (selectedKey === 'time-decay-close-xy-detail') return 'Time Decay · Close X-Y 明细';
+  if (selectedKey === 'time-decay-open-allure-report') return 'Time Decay · Open 测试报告';
+  if (selectedKey === 'time-decay-close-open-allure-report') return 'Time Decay · Close&Open 测试报告';
+  if (selectedKey === 'time-decay-close-allure-report') return 'Time Decay · Close 测试报告';
+  if (selectedKey === 'time-decay-open-overview') return 'Time Decay · Open 执行对比';
+  if (selectedKey === 'time-decay-close-open-overview') return 'Time Decay · Close&Open 执行对比';
+  return 'Time Decay · Close 执行对比';
+}
+
+function timeDecayModeKey(pathname: string) {
+  if (pathname.startsWith('/time-decay/open')) return 'open';
+  if (pathname.startsWith('/time-decay/close-open')) return 'close-open';
+  return 'close';
 }

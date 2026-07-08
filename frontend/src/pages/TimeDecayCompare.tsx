@@ -1,4 +1,4 @@
-import { Alert, App, Button, Card, DatePicker, Select, Space, Spin, Table, Tooltip } from 'antd';
+import { Alert, App, Button, Card, DatePicker, Input, Select, Space, Spin, Table, Tooltip } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { BarChart3, Clock3, Download, ExternalLink, Gauge, GitCompareArrows, KeyRound, Play, RefreshCw, RotateCcw, Save, Table2, Target } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -20,6 +20,7 @@ const RISKHUB_NO_EXACT_SERIES_NOTICE = '执行错误：riskhub response has no e
 const { RangePicker } = DatePicker;
 
 type TimeDecayView = 'overview' | 'login-report' | 'xy-detail' | 'allure-report';
+type TimeDecayPositionMode = 'close' | 'open' | 'close&open';
 
 type PointRow = {
   key: string;
@@ -51,13 +52,21 @@ type LoginReportRow = {
   sourceRank: number | null;
   netLots: number | null;
   selectedSymbolCloseCount: number | null;
+  selectedSymbolCount: number | null;
+  safuriskSymbolCount: number | null;
+  safuriskSymbolCloseCount: number | null;
+  riskhubSymbolCount: number | null;
   safuriskMt: string;
   riskhubServerId: string;
+  safuriskOrderType: string;
+  riskhubAction: string;
   dateRange: string;
   points: number;
   commonPoints: number | null;
   abnormalPoints: number;
   overThresholdPoints: number;
+  overThresholdTimes: string;
+  overThresholdDetails: string[];
   missingPoints: number;
   maxAbsDiff: number | null;
   avgAbsDiff: number | null;
@@ -103,6 +112,7 @@ type TestReport = {
   generatedAt: string;
   runId: string;
   runStatus: string;
+  maxAbsDiff: number | null;
   dateRange: string;
   window: string;
   threshold: number;
@@ -114,8 +124,16 @@ type TestReport = {
   markdown: string;
 };
 
-export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDecayView }) {
+export default function TimeDecayCompare({
+  view = 'overview',
+  positionMode = 'close',
+}: {
+  view?: TimeDecayView;
+  positionMode?: TimeDecayPositionMode;
+}) {
   const { message } = App.useApp();
+  const positionCopy = timeDecayPositionCopy(positionMode);
+  const modeBasePath = timeDecayModeBasePath(positionMode);
   const [monitor, setMonitor] = useState<Monitor | null>(null);
   const [monitorTargets, setMonitorTargets] = useState<MonitorTargets | null>(null);
   const [runs, setRuns] = useState<MonitorRun[]>([]);
@@ -130,8 +148,9 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
   const detailRequestSeq = useRef(0);
   const dateRangeInitialized = useRef(false);
   const [runDateRange, setRunDateRange] = useState<DateRangeValue>(null);
+  const [manualLoginInput, setManualLoginInput] = useState('');
 
-  const load = async (preferredRunId?: string, options: { resolveTargets?: boolean } = {}) => {
+  const load = async (preferredRunId?: string | null, options: { resolveTargets?: boolean } = {}) => {
     setLoading(true);
     try {
       const [monitorData, targetData, runData] = await Promise.all([
@@ -139,13 +158,16 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
         options.resolveTargets ? api.monitorTargets(MONITOR_ID) : Promise.resolve(null),
         api.runs(),
       ]);
-      const monitorRuns = runData.filter((run) => run.monitor_id === MONITOR_ID);
+      const monitorRuns = runData
+        .filter((run) => run.monitor_id === MONITOR_ID)
+        .filter((run) => runMatchesPositionMode(run, positionMode))
+        .sort((left, right) => compareRunsForPosition(left, right, positionMode));
       setMonitor(monitorData);
       if (targetData) {
         setMonitorTargets(targetData);
       }
       setRuns(monitorRuns);
-      setSelectedRunId(selectRunId(monitorRuns, preferredRunId ?? selectedRunId));
+      setSelectedRunId(selectRunId(monitorRuns, preferredRunId === undefined ? selectedRunId : preferredRunId));
     } catch (error) {
       message.error(error instanceof Error ? error.message : '加载失败');
     } finally {
@@ -154,8 +176,10 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
   };
 
   useEffect(() => {
-    load();
-  }, []);
+    setSelectedRunId(null);
+    setSelectedTargetId(null);
+    load(null);
+  }, [positionMode]);
 
   useEffect(() => {
     if (dateRangeInitialized.current || !monitor) return;
@@ -198,17 +222,21 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
   const compareWindow = ruleWindow(monitor);
   const plannedDateRange = useMemo(() => plannedQueryDateRange(monitor), [monitor]);
   const selectedRunDateRangeText = dateRangeText(runDateRange) || plannedDateRange;
-  const sourceTargetCount = numberOrNull(monitorTargets?.stats?.total) ?? 0;
+  const filteredMonitorTargets = useMemo(
+    () => filterMonitorTargetsByPosition(monitorTargets, positionMode),
+    [monitorTargets, positionMode],
+  );
+  const sourceTargetCount = numberOrNull(filteredMonitorTargets?.stats?.total) ?? 0;
   const comparisonOptions = useMemo(
-    () => buildComparisonOptions(monitorTargets, activeRun, threshold),
-    [monitorTargets, activeRun, threshold],
+    () => buildComparisonOptions(filteredMonitorTargets, activeRun, threshold, positionMode),
+    [filteredMonitorTargets, activeRun, threshold, positionMode],
   );
-  const sourceWarning = monitorTargets?.warnings?.[0] || '';
+  const sourceWarning = filteredMonitorTargets?.warnings?.[0] || '';
   const sourceState = useMemo(
-    () => (monitorTargets ? targetSourceState(sourceWarning, sourceTargetCount) : idleTargetSourceState()),
-    [monitorTargets, sourceWarning, sourceTargetCount],
+    () => (filteredMonitorTargets ? targetSourceState(sourceWarning, sourceTargetCount) : idleTargetSourceState()),
+    [filteredMonitorTargets, sourceWarning, sourceTargetCount],
   );
-  const targetsResolved = monitorTargets !== null;
+  const targetsResolved = filteredMonitorTargets !== null;
   const hasResolvedTargets = !targetsResolved || sourceTargetCount > 0;
   const targetOptionIds = useMemo(() => comparisonOptions.map((option) => option.targetId), [comparisonOptions]);
   const activeTargetId =
@@ -218,8 +246,8 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
   const activeComparisonValue = activeTargetId ?? undefined;
   const displayRun = activeRun;
   const activeTarget = useMemo(
-    () => (monitorTargets?.targets || []).find((target) => String(target.target_id) === String(activeTargetId)) || null,
-    [monitorTargets, activeTargetId],
+    () => (filteredMonitorTargets?.targets || []).find((target) => String(target.target_id) === String(activeTargetId)) || null,
+    [filteredMonitorTargets, activeTargetId],
   );
   const activeTargetSummary = useMemo(
     () => runTargetSummary(activeRun, activeTargetId),
@@ -244,8 +272,8 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
     [activeTarget, activeTargetSummary, compareWindow, threshold],
   );
   const loginReportRows = useMemo(
-    () => buildLoginReportRows(activeRun, details, monitorTargets, compareWindow, threshold),
-    [activeRun, details, monitorTargets, compareWindow.min, compareWindow.max, compareWindow.maxExclusive, threshold],
+    () => buildLoginReportRows(activeRun, details, filteredMonitorTargets, compareWindow, threshold, positionMode),
+    [activeRun, details, filteredMonitorTargets, compareWindow.min, compareWindow.max, compareWindow.maxExclusive, threshold, positionMode],
   );
   const activeLoginReportRow = useMemo(
     () => loginReportRows.find((row) => row.targetId === activeTargetId) || null,
@@ -266,7 +294,7 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
     () => loginReportRows.reduce((sum, row) => sum + row.missingPoints, 0),
     [loginReportRows],
   );
-  const pageCopy = timeDecayViewCopy(view);
+  const pageCopy = timeDecayViewCopy(view, positionCopy.label);
   const hasClearableResult = Boolean(activeRun || runs.length || details.length || monitorTargets);
 
   useEffect(() => {
@@ -284,11 +312,19 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
       return;
     }
 
+    const manualLogins = parseManualLoginInput(manualLoginInput);
+    if (manualLogins.invalid.length) {
+      message.warning(`手动添加 login 只支持数字：${manualLogins.invalid.join('、')}`);
+      return;
+    }
+
     setRunning(true);
     try {
       const result = await api.runMonitor(MONITOR_ID, {
         start_date: formatDayjsDate(runDateRange[0]),
         end_date: formatDayjsDate(runDateRange[1]),
+        position_mode: positionMode,
+        manual_logins: manualLogins.logins,
       });
       const firstTargetId = firstRunTargetId(result);
       setRuns((current) => upsertRun(current, result));
@@ -373,7 +409,7 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
         <div>
           <div className="basic-kicker">
             <GitCompareArrows size={14} />
-            Time Decay
+            Time Decay · {positionCopy.label}
           </div>
           <h1>{pageCopy.title}</h1>
           <div className="basic-subtitle">{pageCopy.subtitle}</div>
@@ -401,6 +437,18 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
             />
           </div>
           {view === 'overview' ? (
+            <div className="time-decay-manual-login">
+              <span>手动 Login</span>
+              <Input
+                allowClear
+                disabled={running}
+                value={manualLoginInput}
+                onChange={(event) => setManualLoginInput(event.target.value)}
+                placeholder="输入 login，多个用逗号/空格分隔"
+              />
+            </div>
+          ) : null}
+          {view === 'overview' ? (
             <Button icon={<RotateCcw size={15} />} onClick={clearResult} disabled={loading || running || !hasClearableResult}>
               清空结果
             </Button>
@@ -421,9 +469,9 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
 
       {view === 'overview' ? (
         <div className="basic-kpi-grid">
-          <Kpi label="Run 状态" value={displayRun ? <StatusBadge status={displayRun.status} /> : '-'} />
+          <Kpi label="Run 状态" value={testReport ? <StatusBadge status={testReport.runStatus} /> : '-'} />
           <Kpi label="账号数" value={resolvedTargetCount || '-'} />
-          <Kpi label="最大偏差" value={formatNumber(displayRun?.max_abs_diff)} />
+          <Kpi label="最大偏差" value={formatNumber(testReport?.maxAbsDiff)} />
           <Kpi label="缺失点" value={reportMissingPoints} />
           <Kpi label="阈值" value={threshold} />
         </div>
@@ -513,7 +561,7 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
                 <div className="basic-card-head">
                   <div>
                     <h2>曲线对比</h2>
-                    <span>{activeTargetId ? targetLabel(activeTargetId, monitorTargets, activeRun) : '请选择 login'}</span>
+                    <span>{activeTargetId ? targetLabel(activeTargetId, filteredMonitorTargets, activeRun) : '请选择 login'}</span>
                   </div>
                   <div className="basic-mini-pills">
                     <span>
@@ -546,7 +594,7 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
                     ) : (
                       <div className="empty-state basic-empty-state">
                         <div>
-                          <strong>{activeTargetId ? targetLabel(activeTargetId, monitorTargets, activeRun) : '暂无曲线数据'}</strong>
+                          <strong>{activeTargetId ? targetLabel(activeTargetId, filteredMonitorTargets, activeRun) : '暂无曲线数据'}</strong>
                           <span>{String(activeTargetSummary?.error_message || '当前 run 没有可展示的 Time Decay 明细。')}</span>
                         </div>
                       </div>
@@ -580,17 +628,17 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
                   </div>
                 </div>
                 <div className="basic-module-links">
-                  <Link to="/time-decay/login-report">
-                    <strong>Login time decay对比报表</strong>
-                    <span>按 login 聚合查看批量结果、最大偏差、P95 和结论</span>
+                  <Link to={`${modeBasePath}/login-report`}>
+                    <strong>{positionCopy.label} Login time decay对比报表</strong>
+                    <span>只查看 {positionCopy.label} 状态下的批量结果、最大偏差、P95 和结论</span>
                   </Link>
-                  <Link to="/time-decay/allure-report">
-                    <strong>Time Decay 报告</strong>
-                    <span>查看结果分布、用例列表和失败明细</span>
+                  <Link to={`${modeBasePath}/allure-report`}>
+                    <strong>{positionCopy.label} Time Decay 测试报告</strong>
+                    <span>查看 {positionCopy.label} 状态下的结果分布、用例列表和失败明细</span>
                   </Link>
-                  <Link to="/time-decay/xy-detail">
-                    <strong>X-Y 对比明细</strong>
-                    <span>查看当前选中 login 的每个 time 点位、两套系统 y 值和 abs diff</span>
+                  <Link to={`${modeBasePath}/xy-detail`}>
+                    <strong>{positionCopy.label} X-Y 对比明细</strong>
+                    <span>查看当前 {positionCopy.label} 选中 login 的每个 time 点位、两套系统 y 值和 abs diff</span>
                   </Link>
                 </div>
               </Card>
@@ -601,8 +649,8 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
             <Card className="data-card basic-report-card">
               <div className="data-card-header basic-table-header basic-report-header">
                 <div>
-	                  <h3>Login time decay对比报表</h3>
-                  <span>{activeRun ? `${uniqueLoginCount(loginReportRows)} 个 login · ${loginReportRows.length} 条 symbol` : '暂无批量结果'}</span>
+	                  <h3>{positionCopy.label} Login time decay对比报表</h3>
+                  <span>{activeRun ? `${uniqueLoginCount(loginReportRows)} 个 login · ${loginReportRows.length} 条 ${positionCopy.label} 记录` : '暂无批量结果'}</span>
                 </div>
                 <Button icon={<Download size={14} />} onClick={exportTestReport} disabled={!testReport} loading={exporting}>
                   导出 Excel
@@ -614,11 +662,14 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
                 <ReportMetric label="错误记录" value={reportStatusCounts.ERROR} tone={reportStatusCounts.ERROR > 0 ? 'fail' : 'pass'} />
                 <ReportMetric label="告警记录" value={reportStatusCounts.WARN} tone={reportStatusCounts.WARN > 0 ? 'warn' : 'pass'} />
               </div>
-              <div className="table-wrap">
+              <div className="table-wrap trade-records-table time-decay-report-table">
                 <Table
+                  size="middle"
                   rowKey="key"
                   loading={detailLoading}
                   dataSource={loginReportRows}
+                  tableLayout="fixed"
+                  scroll={{ x: 1450 }}
                   pagination={tablePagination(loginReportRows.length, 12)}
                   expandable={{
                     expandedRowRender: (record: LoginReportRow) => <ReportExpand row={record} />,
@@ -628,34 +679,40 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
                     {
                       title: 'Login',
                       dataIndex: 'login',
+                      width: 150,
+                      ellipsis: true,
                       render: (_value: string, row: LoginReportRow) => (
                         <div className="report-login-cell">
                           <strong>{row.login}</strong>
-                          <span>{row.symbol} · close {integerCell(row.selectedSymbolCloseCount)} · netLots {formatNumber(row.netLots)}</span>
+                          <span>{row.symbol} · {row.position} · netLots {formatNumber(row.netLots)}</span>
                         </div>
                       ),
                     },
-	                    { title: '状态', dataIndex: 'status', render: (value: string) => <StatusBadge status={String(value || 'UNKNOWN')} /> },
-                    { title: 'Close 数量', dataIndex: 'selectedSymbolCloseCount', align: 'right' as const, sorter: numberSorter('selectedSymbolCloseCount'), render: integerCell },
+	                    { title: '状态', dataIndex: 'status', width: 82, render: (value: string) => <StatusBadge status={String(value || 'UNKNOWN')} /> },
+                    { title: 'Position', dataIndex: 'position', width: 92, sorter: textSorter('position') },
                     {
                       title: 'URL',
                       dataIndex: 'safuriskUrl',
+                      width: 82,
                       render: (_value: string, row: LoginReportRow) => <ReportUrlLinks row={row} />,
                     },
                     {
                       title: '最大偏差 / X轴时间',
                       dataIndex: 'maxAbsDiff',
+                      width: 118,
                       align: 'right' as const,
                       sorter: numberSorter('maxAbsDiff'),
                       render: (_value: number | null, row: LoginReportRow) => <MaxDiffCell row={row} />,
                     },
-                    { title: 'P95偏差', dataIndex: 'p95AbsDiff', align: 'right' as const, sorter: numberSorter('p95AbsDiff'), render: number2Cell },
-                    { title: '平均偏差', dataIndex: 'avgAbsDiff', align: 'right' as const, render: number2Cell },
-                    { title: '缺失点', dataIndex: 'missingPoints', align: 'right' as const, sorter: numberSorter('missingPoints') },
-                    { title: '覆盖时间', dataIndex: 'coverage' },
-                    { title: '系统', dataIndex: 'targetId', render: (_value: string, row: LoginReportRow) => `Safu ${row.safuriskMt} / RH ${row.riskhubServerId}` },
-                    { title: '结论', dataIndex: 'conclusion' },
-                    { title: '提示', dataIndex: 'notice', render: (value: string) => value || '-' },
+                    { title: systemValueColumnTitle('Safu'), dataIndex: 'worstSafurisk', width: 88, align: 'right' as const, render: number4Cell },
+                    { title: systemValueColumnTitle('RiskHub'), dataIndex: 'worstRiskhub', width: 94, align: 'right' as const, render: number4Cell },
+	                    { title: 'P95偏差', dataIndex: 'p95AbsDiff', width: 78, align: 'right' as const, sorter: numberSorter('p95AbsDiff'), render: number2Cell },
+                    { title: '平均偏差', dataIndex: 'avgAbsDiff', width: 78, align: 'right' as const, render: number2Cell },
+                    { title: '缺失点', dataIndex: 'missingPoints', width: 68, align: 'right' as const, sorter: numberSorter('missingPoints') },
+                    { title: '覆盖时间', dataIndex: 'coverage', width: 104, ellipsis: true },
+                    { title: '系统', dataIndex: 'targetId', width: 96, ellipsis: true, render: (_value: string, row: LoginReportRow) => `Safu ${row.safuriskMt} / RH ${row.riskhubServerId}` },
+                    { title: '结论', dataIndex: 'conclusion', width: 150, ellipsis: true },
+                    { title: '提示', dataIndex: 'notice', width: 120, ellipsis: true, render: (value: string) => value || '-' },
                   ]}
                 />
               </div>
@@ -682,7 +739,7 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
                   <Table2 size={15} />
                   X-Y 对比明细
                 </div>
-                <span>{activeTargetId ? targetLabel(activeTargetId, monitorTargets, activeRun) : '请选择 login'}</span>
+                <span>{activeTargetId ? targetLabel(activeTargetId, filteredMonitorTargets, activeRun) : '请选择 login'}</span>
               </div>
               <div className="basic-detail-condition-grid">
                 <Info label="Login" value={conditions.login} />
@@ -723,29 +780,88 @@ export default function TimeDecayCompare({ view = 'overview' }: { view?: TimeDec
   );
 }
 
-function timeDecayViewCopy(view: TimeDecayView) {
+function timeDecayViewCopy(view: TimeDecayView, positionLabel: string) {
   if (view === 'login-report') {
     return {
-      title: 'Login time decay对比报表',
-      subtitle: '按真实 login 聚合查看批量 Time Decay 对比结果',
+      title: `${positionLabel} Login time decay对比报表`,
+      subtitle: `按真实 login 聚合查看 ${positionLabel} Time Decay 对比结果`,
     };
   }
   if (view === 'xy-detail') {
     return {
-      title: 'X-Y 对比明细',
-      subtitle: '查看当前 login 在每个 x 时间点上的 Safurisk / RiskHub y 值差异',
+      title: `${positionLabel} X-Y 对比明细`,
+      subtitle: `查看当前 login 在 ${positionLabel} 状态下每个 x 时间点上的 Safurisk / RiskHub y 值差异`,
     };
   }
   if (view === 'allure-report') {
     return {
-      title: 'Time Decay 报告',
-      subtitle: '最近一次批量对比结果',
+      title: `${positionLabel} Time Decay 测试报告`,
+      subtitle: `最近一次 ${positionLabel} 批量对比结果`,
     };
   }
   return {
-    title: 'Time Decay平仓交易走势一致性监控',
-    subtitle: 'Safurisk 与 RiskHub 曲线对比',
+    title: `${positionLabel} Time Decay走势一致性监控`,
+    subtitle: `Safurisk 与 RiskHub ${positionLabel} 曲线对比`,
   };
+}
+
+function timeDecayPositionCopy(positionMode: TimeDecayPositionMode) {
+  if (positionMode === 'open') {
+    return { label: 'Open', orderType: '1', action: '1' };
+  }
+  if (positionMode === 'close&open') {
+    return { label: 'Close&Open', orderType: '0', action: '0,1' };
+  }
+  return { label: 'Close', orderType: '2', action: '0' };
+}
+
+function timeDecayModeBasePath(positionMode: TimeDecayPositionMode) {
+  if (positionMode === 'open') return '/time-decay/open';
+  if (positionMode === 'close&open') return '/time-decay/close-open';
+  return '/time-decay/close';
+}
+
+function filterMonitorTargetsByPosition(monitorTargets: MonitorTargets | null, positionMode: TimeDecayPositionMode): MonitorTargets | null {
+  if (!monitorTargets) return null;
+  const targets = (monitorTargets.targets || []).filter((target) => targetPosition(target) === positionMode);
+  return {
+    ...monitorTargets,
+    stats: {
+      ...(monitorTargets.stats || {}),
+      total: targets.length,
+      position_mode: positionMode,
+    },
+    targets,
+  };
+}
+
+function runMatchesPositionMode(run: MonitorRun, positionMode: TimeDecayPositionMode) {
+  const explicitMode = runExplicitPositionMode(run);
+  if (explicitMode) return explicitMode === positionMode;
+  const summary = asRecord(run.summary);
+  const targets = arrayFrom(summary.targets);
+  return targets.some((target) => targetPosition(target) === positionMode);
+}
+
+function compareRunsForPosition(left: MonitorRun, right: MonitorRun, positionMode: TimeDecayPositionMode) {
+  const leftExact = runExplicitPositionMode(left) === positionMode ? 1 : 0;
+  const rightExact = runExplicitPositionMode(right) === positionMode ? 1 : 0;
+  if (leftExact !== rightExact) return rightExact - leftExact;
+  const leftTime = Date.parse(left.started_at || '');
+  const rightTime = Date.parse(right.started_at || '');
+  return (Number.isFinite(rightTime) ? rightTime : 0) - (Number.isFinite(leftTime) ? leftTime : 0);
+}
+
+function runExplicitPositionMode(run: MonitorRun) {
+  const summary = asRecord(run.summary);
+  const targetResolution = asRecord(summary.target_resolution);
+  return optionalText(targetResolution.position_mode);
+}
+
+function targetPosition(target: Record<string, unknown>) {
+  const conditions = asRecord(target.search_conditions);
+  const dimensions = asRecord(target.dimensions);
+  return firstText(conditions.position, target.position, dimensions.position);
 }
 
 function Kpi({ label, value }: { label: string; value: ReactNode }) {
@@ -835,6 +951,7 @@ function AllureStyleReport({
   const symbolUnavailable = rows.filter((row) => row.symbolUnavailable).length;
   const failedRows = topFailRows(rows).slice(0, 8);
   const caseRows = [...rows].sort(compareReportCaseRows);
+  const position = caseRows[0]?.position || testReport?.position || '';
   const loginSymbolMeta = useMemo(() => buildLoginSymbolMeta(caseRows), [caseRows]);
 
   return (
@@ -879,7 +996,7 @@ function AllureStyleReport({
             <h3>Overview</h3>
             <span>本次执行的整体分布、异常点和特殊通过原因</span>
           </div>
-          {activeRun ? <StatusBadge status={activeRun.status} /> : null}
+          {testReport ? <StatusBadge status={testReport.runStatus} /> : null}
         </div>
         <div className="allure-overview-grid">
           <div className="allure-status-block">
@@ -935,47 +1052,56 @@ function AllureStyleReport({
             ))}
           </div>
         ) : null}
-        <div className="table-wrap">
+              <div className="table-wrap trade-records-table time-decay-report-table">
           <Table
+            size="middle"
             rowKey="key"
             loading={detailLoading}
             dataSource={caseRows}
+            tableLayout="fixed"
+            scroll={{ x: 1450 }}
             pagination={tablePagination(caseRows.length, 12)}
             expandable={{
               expandedRowRender: (record: LoginReportRow) => <ReportExpand row={record} />,
               rowExpandable: (record: LoginReportRow) => Boolean(record.errorMessage || record.notice || record.worstAbsDiff !== null),
             }}
             columns={[
-              { title: '测试结果', dataIndex: 'status', width: 120, render: (value: string) => <StatusBadge status={String(value || 'UNKNOWN')} /> },
+              { title: '测试结果', dataIndex: 'status', width: 92, render: (value: string) => <StatusBadge status={String(value || 'UNKNOWN')} /> },
               {
                 title: 'Login / Symbol',
                 dataIndex: 'login',
+                width: 150,
+                ellipsis: true,
                 render: (_value: string, row: LoginReportRow) => (
                   <div className="report-login-cell">
                     <strong>{row.login}</strong>
-                    <span>{row.symbol} · close {integerCell(row.selectedSymbolCloseCount)}</span>
+                    <span>{row.symbol} · {row.position}</span>
                   </div>
                 ),
               },
+              { title: 'Position', dataIndex: 'position', width: 92, sorter: textSorter('position') },
               {
                 title: 'Symbol 标志',
                 dataIndex: 'symbol',
-                width: 140,
+                width: 108,
                 render: (_value: string, row: LoginReportRow) => <SymbolCaseFlag row={row} meta={loginSymbolMeta.get(row.key)} />,
               },
               {
                 title: '最大偏差 / X轴时间',
                 dataIndex: 'maxAbsDiff',
+                width: 118,
                 align: 'right' as const,
                 sorter: numberSorter('maxAbsDiff'),
                 render: (_value: number | null, row: LoginReportRow) => <MaxDiffCell row={row} />,
               },
-              { title: 'P95偏差', dataIndex: 'p95AbsDiff', align: 'right' as const, sorter: numberSorter('p95AbsDiff'), render: number2Cell },
-              { title: '缺失点', dataIndex: 'missingPoints', align: 'right' as const, sorter: numberSorter('missingPoints') },
-              { title: '覆盖时间', dataIndex: 'coverage' },
-              { title: 'URL', dataIndex: 'safuriskUrl', render: (_value: string, row: LoginReportRow) => <ReportUrlLinks row={row} /> },
-              { title: '结论', dataIndex: 'conclusion' },
-              { title: '提示', dataIndex: 'notice', render: (value: string) => value || '-' },
+              { title: systemValueColumnTitle('Safu'), dataIndex: 'worstSafurisk', width: 88, align: 'right' as const, render: number4Cell },
+              { title: systemValueColumnTitle('RiskHub'), dataIndex: 'worstRiskhub', width: 94, align: 'right' as const, render: number4Cell },
+              { title: 'P95偏差', dataIndex: 'p95AbsDiff', width: 78, align: 'right' as const, sorter: numberSorter('p95AbsDiff'), render: number2Cell },
+              { title: '缺失点', dataIndex: 'missingPoints', width: 68, align: 'right' as const, sorter: numberSorter('missingPoints') },
+              { title: '覆盖时间', dataIndex: 'coverage', width: 104, ellipsis: true },
+              { title: 'URL', dataIndex: 'safuriskUrl', width: 82, render: (_value: string, row: LoginReportRow) => <ReportUrlLinks row={row} /> },
+              { title: '结论', dataIndex: 'conclusion', width: 150, ellipsis: true },
+              { title: '提示', dataIndex: 'notice', width: 120, ellipsis: true, render: (value: string) => value || '-' },
             ]}
           />
         </div>
@@ -1027,14 +1153,26 @@ function ReportExpand({ row }: { row: LoginReportRow }) {
       <Info label="RiskHub URL" value={<ExternalReportLink href={row.riskhubUrl}>RiskHub Time Decay</ExternalReportLink>} />
       <Info label="查询日期" value={row.dateRange} />
       <Info label="Position" value={row.position} />
-      <Info label="Close 数量" value={integerCell(row.selectedSymbolCloseCount)} />
+      <Info label="Safu close数量" value={integerCell(row.safuriskSymbolCloseCount)} />
       <Info label="点位数" value={row.points} />
       <Info label="最差时间点" value={row.worstTime} />
-      <Info label="Safurisk Y" value={number4Cell(row.worstSafurisk)} />
-      <Info label="RiskHub Y" value={number4Cell(row.worstRiskhub)} />
+      <Info label="Safu最大偏差点Y值" value={number4Cell(row.worstSafurisk)} />
+      <Info label="RiskHub最大偏差点Y值" value={number4Cell(row.worstRiskhub)} />
+      <Info label="超阈值X轴时间" value={<OverThresholdDetails details={row.overThresholdDetails} />} />
       <Info label="最差 Abs Diff" value={number4Cell(row.worstAbsDiff)} />
       <Info label="提示" value={row.notice || '-'} />
       <Info label="错误信息" value={row.errorMessage || '-'} />
+    </div>
+  );
+}
+
+function OverThresholdDetails({ details }: { details: string[] }) {
+  if (!details.length) return <span>-</span>;
+  return (
+    <div className="threshold-detail-list">
+      {details.map((item) => (
+        <span key={item}>{item}</span>
+      ))}
     </div>
   );
 }
@@ -1045,6 +1183,18 @@ function ReportUrlLinks({ row }: { row: LoginReportRow }) {
       <ExternalReportLink href={row.safuriskUrl}>Safu</ExternalReportLink>
       <ExternalReportLink href={row.riskhubUrl}>RiskHub</ExternalReportLink>
     </div>
+  );
+}
+
+function systemValueLabel(system: string, position: unknown) {
+  return `${system} Y值`;
+}
+
+function systemValueColumnTitle(system: string) {
+  return (
+    <Tooltip title={`当前行最大偏差对应 X轴时间点的 ${system} Y值`}>
+      <span>{systemValueLabel(system, '')}</span>
+    </Tooltip>
   );
 }
 
@@ -1137,10 +1287,17 @@ function idleTargetSourceState(): SourceState {
   };
 }
 
-function buildComparisonOptions(monitorTargets: MonitorTargets | null, run: MonitorRun | null, threshold: number): ComparisonOption[] {
+function buildComparisonOptions(
+  monitorTargets: MonitorTargets | null,
+  run: MonitorRun | null,
+  threshold: number,
+  positionMode: TimeDecayPositionMode,
+): ComparisonOption[] {
   const runTargets = arrayFrom((run?.summary as Record<string, unknown> | undefined)?.targets);
   const targetById = new Map((monitorTargets?.targets || []).map((target) => [String(target.target_id || ''), target]));
-  const resolvedTargets = runTargets.length ? runTargets : monitorTargets?.targets || [];
+  const resolvedTargets = (runTargets.length ? runTargets : monitorTargets?.targets || []).filter(
+    (target) => targetPosition(target) === positionMode,
+  );
 
   return resolvedTargets.flatMap((target) => {
     const targetId = String(target.target_id || '');
@@ -1158,7 +1315,7 @@ function buildComparisonOptions(monitorTargets: MonitorTargets | null, run: Moni
     );
     const loginKey = info.login.trim();
     if (!loginKey || loginKey === '-') return [];
-    const searchText = `${status} ${info.login} ${info.symbol} ${info.startDate} ${info.endDate}`;
+    const searchText = `${status} ${info.login} ${info.symbol} ${info.position} ${info.startDate} ${info.endDate}`;
     return [
       {
         value: targetId,
@@ -1170,13 +1327,13 @@ function buildComparisonOptions(monitorTargets: MonitorTargets | null, run: Moni
   });
 }
 
-function comparisonLabel(info: { login: string; symbol: string; startDate: string; endDate: string }, status: string) {
+function comparisonLabel(info: { login: string; symbol: string; position: string; startDate: string; endDate: string }, status: string) {
   return (
     <span className="comparison-option-label">
       <span className={`comparison-option-status comparison-option-status-${status.toLowerCase()}`}>
         {status}
       </span>
-      <span>{`${info.login} · ${info.symbol} · ${info.startDate} ~ ${info.endDate}`}</span>
+      <span>{`${info.login} · ${info.symbol} · ${info.position} · ${info.startDate} ~ ${info.endDate}`}</span>
     </span>
   );
 }
@@ -1191,6 +1348,20 @@ function targetOptionInfo(target: Record<string, unknown>, summary: Record<strin
     login: firstText(targetConditions.login, summaryConditions.login, target.login, summary.login, targetDimensions.login, summaryDimensions.login),
     symbol: displaySymbol(
       firstText(targetConditions.symbol, summaryConditions.symbol, target.symbol, summary.symbol, targetDimensions.symbol, summaryDimensions.symbol),
+    ),
+    position: firstText(
+      targetConditions.position_label,
+      summaryConditions.position_label,
+      target.position_label,
+      summary.position_label,
+      targetDimensions.position_label,
+      summaryDimensions.position_label,
+      targetConditions.position,
+      summaryConditions.position,
+      target.position,
+      summary.position,
+      targetDimensions.position,
+      summaryDimensions.position,
     ),
     startDate: firstText(
       targetConditions.start_date,
@@ -1293,7 +1464,20 @@ function targetConditions(
   const summaryDimensions = asRecord(summary?.dimensions);
   const login = conditions.login ?? summaryConditions.login ?? target?.login ?? summary?.login ?? dimensions.login ?? summaryDimensions.login ?? '-';
   const symbol = conditions.symbol ?? summaryConditions.symbol ?? target?.symbol ?? summary?.symbol ?? dimensions.symbol ?? summaryDimensions.symbol ?? '-';
-  const position = conditions.position ?? summaryConditions.position ?? target?.position ?? summary?.position ?? dimensions.position ?? summaryDimensions.position ?? '-';
+  const position =
+    conditions.position_label ??
+    summaryConditions.position_label ??
+    target?.position_label ??
+    summary?.position_label ??
+    dimensions.position_label ??
+    summaryDimensions.position_label ??
+    conditions.position ??
+    summaryConditions.position ??
+    target?.position ??
+    summary?.position ??
+    dimensions.position ??
+    summaryDimensions.position ??
+    '-';
   const safuriskMt =
     conditions.safurisk_mt ?? summaryConditions.safurisk_mt ?? target?.safurisk_mt ?? summary?.safurisk_mt ?? dimensions.safurisk_mt ?? summaryDimensions.safurisk_mt ?? '-';
   const riskhubServerId =
@@ -1325,6 +1509,7 @@ function buildLoginReportRows(
   monitorTargets: MonitorTargets | null,
   window: TimeWindow,
   threshold: number,
+  positionMode: TimeDecayPositionMode,
 ): LoginReportRow[] {
   if (!run) return [];
 
@@ -1353,6 +1538,7 @@ function buildLoginReportRows(
 
       const target = targetById.get(targetId) || {};
       const info = targetOptionInfo(target, summary);
+      if (info.position !== positionMode) return [];
       const dimensions = { ...asRecord(target.dimensions), ...asRecord(summary.dimensions) };
       const conditions = { ...asRecord(target.search_conditions), ...asRecord(summary.search_conditions) };
       const login = firstText(conditions.login, summary.login, target.login, dimensions.login);
@@ -1369,6 +1555,16 @@ function buildLoginReportRows(
       const absDiffs = comparableDetails
         .map((detail) => numberOrNull(detail.abs_diff))
         .filter((value): value is number => value !== null);
+      const overThresholdDetails = comparableDetails
+        .filter((detail) => {
+          const value = numberOrNull(detail.abs_diff);
+          return value !== null && value > threshold;
+        })
+        .map((detail) => {
+          const time = detail.time_value === null || detail.time_value === undefined ? '-' : `${detail.time_value}s`;
+          return `${time}(Safu ${number2Cell(numberOrNull(detail.left_value))} / RiskHub ${number2Cell(numberOrNull(detail.right_value))} / diff ${number2Cell(numberOrNull(detail.abs_diff))})`;
+        });
+      const overThresholdTimes = overThresholdDetails.join('、');
       const worstDetail = comparableDetails.reduce<ComparisonDetail | null>((current, detail) => {
         if (!current) return detail;
         return Number(detail.abs_diff || 0) > Number(current.abs_diff || 0) ? detail : current;
@@ -1384,7 +1580,7 @@ function buildLoginReportRows(
         notice,
       );
       const overThresholdPoints = absDiffs.length
-        ? absDiffs.filter((value) => value >= threshold).length
+        ? absDiffs.filter((value) => value > threshold).length
         : abnormalPoints;
       const points = absDiffs.length || integerValue(summary.compared_points) || integerValue(summary.common_points);
       const sourceRank = numberOrNull(dimensions.source_rank ?? summary.source_rank ?? target.source_rank);
@@ -1395,10 +1591,31 @@ function buildLoginReportRows(
         target.riskhub_server_id,
         dimensions.riskhub_server_id,
       );
+      const safuriskOrderType = firstText(
+        conditions.safurisk_order_type,
+        summary.safurisk_order_type,
+        target.safurisk_order_type,
+        dimensions.safurisk_order_type,
+      );
+      const riskhubAction = firstText(
+        conditions.riskhub_action,
+        summary.riskhub_action,
+        target.riskhub_action,
+        dimensions.riskhub_action,
+      );
 	      const symbol = noTradeSymbol
 	        ? '-'
 	        : displaySymbol(firstText(info.symbol, conditions.symbol, summary.symbol, target.symbol, dimensions.symbol));
-	      const position = firstText(conditions.position, summary.position, target.position, dimensions.position);
+	      const position = firstText(
+	        conditions.position_label,
+	        summary.position_label,
+	        target.position_label,
+	        dimensions.position_label,
+	        conditions.position,
+	        summary.position,
+	        target.position,
+	        dimensions.position,
+	      );
 	      const startDate = firstText(info.startDate, conditions.start_date, summary.start_date, target.start_date);
 	      const endDate = firstText(info.endDate, conditions.end_date, summary.end_date, target.end_date);
 	      const row: LoginReportRow = {
@@ -1416,13 +1633,59 @@ function buildLoginReportRows(
 	            dimensions.selected_symbol_close_count ??
 	            target.selected_symbol_close_count,
 	        ),
+	        selectedSymbolCount: numberOrNull(
+	          summary.selected_symbol_count ??
+	            conditions.selected_symbol_count ??
+	            dimensions.selected_symbol_count ??
+	            target.selected_symbol_count ??
+	            summary.selected_symbol_close_count ??
+	            conditions.selected_symbol_close_count ??
+	            dimensions.selected_symbol_close_count ??
+	            target.selected_symbol_close_count,
+	        ),
+	        safuriskSymbolCount: numberOrNull(
+	          summary.safurisk_symbol_count ??
+	            conditions.safurisk_symbol_count ??
+	            dimensions.safurisk_symbol_count ??
+	            target.safurisk_symbol_count ??
+	            summary.selected_symbol_count ??
+	            conditions.selected_symbol_count ??
+	            dimensions.selected_symbol_count ??
+	            target.selected_symbol_count ??
+	            summary.selected_symbol_close_count ??
+	            conditions.selected_symbol_close_count ??
+	            dimensions.selected_symbol_close_count ??
+	            target.selected_symbol_close_count,
+	        ),
+	        safuriskSymbolCloseCount: numberOrNull(
+	          summary.safurisk_symbol_close_count ??
+	            conditions.safurisk_symbol_close_count ??
+	            dimensions.safurisk_symbol_close_count ??
+	            target.safurisk_symbol_close_count ??
+	            summary.selected_symbol_close_count ??
+	            conditions.selected_symbol_close_count ??
+	            dimensions.selected_symbol_close_count ??
+	            target.selected_symbol_close_count,
+	        ),
+	        riskhubSymbolCount: numberOrNull(
+	          summary.riskhub_symbol_count ??
+	            conditions.riskhub_symbol_count ??
+	            dimensions.riskhub_symbol_count ??
+	            target.riskhub_symbol_count ??
+	            summary.riskhub_source_count ??
+	            target.riskhub_source_count,
+	        ),
 	        safuriskMt,
 	        riskhubServerId,
+	        safuriskOrderType,
+	        riskhubAction,
 	        dateRange: `${startDate} ~ ${endDate}`,
 	        points,
 	        commonPoints: numberOrNull(summary.common_points),
-	        abnormalPoints,
+        abnormalPoints,
         overThresholdPoints,
+        overThresholdTimes,
+        overThresholdDetails,
         missingPoints,
         maxAbsDiff,
         avgAbsDiff: average(absDiffs),
@@ -1443,6 +1706,7 @@ function buildLoginReportRows(
 	          riskhubServerId,
 	          symbol,
 	          position,
+	          action: riskhubAction,
 	          startDate,
 	          endDate,
 	        }),
@@ -1450,12 +1714,14 @@ function buildLoginReportRows(
       return [row];
     })
     .sort((left, right) => {
+      const statusDiff = reportStatusOrder(left.status) - reportStatusOrder(right.status);
+      if (statusDiff !== 0) return statusDiff;
       const leftRank = left.sourceRank ?? Number.MAX_SAFE_INTEGER;
       const rightRank = right.sourceRank ?? Number.MAX_SAFE_INTEGER;
       if (leftRank !== rightRank) return leftRank - rightRank;
       const loginCompare = left.login.localeCompare(right.login);
       if (loginCompare !== 0) return loginCompare;
-      return left.symbol.localeCompare(right.symbol);
+      return left.symbol.localeCompare(right.symbol) || left.position.localeCompare(right.position);
     });
 }
 
@@ -1469,13 +1735,15 @@ function buildTestReport(
 
   const firstRow = rows[0];
   const dateRange = firstRow?.dateRange ?? '-';
-  const position = firstRow?.position ?? 'close';
+  const position = reportPositions(rows);
   const counts = statusCounts(rows);
   const failed = counts.FAIL;
   const errored = counts.ERROR;
   const warned = counts.WARN;
   const skipped = rows.filter((row) => row.skipTimeDecay).length;
-  const tone: TestReport['tone'] = errored || failed ? 'fail' : warned ? 'warn' : run.status === 'PASS' ? 'pass' : 'info';
+  const reportStatus = reportStatusFromCounts(counts, rows.length, run.status);
+  const maxAbsDiff = maxAbsDiffFromRows(rows);
+  const tone: TestReport['tone'] = errored || failed ? 'fail' : warned ? 'warn' : reportStatus === 'PASS' ? 'pass' : 'info';
   const verdict =
     tone === 'fail'
       ? `未通过：${failed} 条 symbol 记录存在X轴时间到达/超过阈值，${errored} 条记录执行错误`
@@ -1490,7 +1758,8 @@ function buildTestReport(
     title: 'Time Decay 批量 Login 对比报告',
     generatedAt: new Date().toLocaleString(),
     runId: run.id,
-    runStatus: run.status,
+    runStatus: reportStatus,
+    maxAbsDiff,
     dateRange,
     window: windowText(window),
     threshold,
@@ -1518,10 +1787,13 @@ function buildTestReportMarkdown(
     [
       row.login,
       row.symbol,
+      row.position,
       row.status,
       numberText(row.maxAbsDiff),
       row.worstTime,
-      numberText(row.avgAbsDiff),
+      numberText(row.worstSafurisk),
+      numberText(row.worstRiskhub),
+      row.overThresholdTimes || '-',
       numberText(row.p95AbsDiff),
       String(row.missingPoints),
       row.conclusion,
@@ -1545,7 +1817,7 @@ function buildTestReportMarkdown(
     `- Login 数：${report.totalLogins}`,
     `- Symbol 记录数：${rows.length}`,
     `- 执行结果：PASS ${counts.PASS} / WARN ${counts.WARN} / FAIL ${counts.FAIL} / ERROR ${counts.ERROR}`,
-    `- 最大偏差：${numberText(run.max_abs_diff)}`,
+    `- 最大偏差：${numberText(report.maxAbsDiff)}`,
     '',
     `## 结论`,
     '',
@@ -1557,8 +1829,8 @@ function buildTestReportMarkdown(
     '',
     `## Login 对比明细`,
     '',
-    'Login | Symbol | 状态 | 最大偏差 | 最大偏差X轴时间 | 平均偏差 | P95偏差 | 缺失点 | 结论 | 提示',
-    '--- | --- | --- | ---: | --- | ---: | ---: | ---: | --- | ---',
+    `Login | Symbol | Position | 状态 | 最大偏差 | 最大偏差X轴时间 | ${markdownCell(systemValueLabel('Safu', report.position))} | ${markdownCell(systemValueLabel('RiskHub', report.position))} | 超阈值X轴时间 | P95偏差 | 缺失点 | 结论 | 提示`,
+    '--- | --- | --- | --- | ---: | --- | ---: | ---: | --- | ---: | ---: | --- | ---',
     ...tableRows,
     '',
   ].join('\n');
@@ -1599,7 +1871,7 @@ function buildReadableReportHighlights(
   if (topFails.length > 0) {
     const riskText = topFails
       .slice(0, 5)
-      .map((row) => `${row.login}${row.symbol !== '-' ? `/${row.symbol}` : ''}(${row.status}, max ${numberText(row.maxAbsDiff)} @ ${row.worstTime})`)
+      .map((row) => `${row.login}${row.symbol !== '-' ? `/${row.symbol}` : ''}/${row.position}(${row.status}, max ${numberText(row.maxAbsDiff)} @ ${row.worstTime})`)
       .join('、');
     messages.push(`优先关注 FAIL 账号：${riskText}。`);
   } else if (counts.ERROR > 0) {
@@ -1649,33 +1921,40 @@ function topFailRows(rows: LoginReportRow[]) {
 }
 
 function buildLoginSymbolMeta(rows: LoginReportRow[]): Map<string, LoginSymbolMeta> {
-  const groups = new Map<string, LoginReportRow[]>();
+  const groups = new Map<string, string[]>();
   for (const row of rows) {
     const bucket = groups.get(row.login) || [];
-    bucket.push(row);
+    if (row.symbol && row.symbol !== '-' && !bucket.includes(row.symbol)) {
+      bucket.push(row.symbol);
+    }
     groups.set(row.login, bucket);
   }
 
   const meta = new Map<string, LoginSymbolMeta>();
-  for (const group of groups.values()) {
-    const ordered = [...group].sort((left, right) => left.symbol.localeCompare(right.symbol) || left.key.localeCompare(right.key));
-    const symbolCount = ordered.length || 1;
-    ordered.forEach((row, index) => {
-      meta.set(row.key, {
-        count: symbolCount,
-        index: index + 1,
-      });
+  for (const row of rows) {
+    const symbols = (groups.get(row.login) || []).sort((left, right) => left.localeCompare(right));
+    const symbolCount = symbols.length || 1;
+    const index = row.symbol && row.symbol !== '-' ? Math.max(symbols.indexOf(row.symbol) + 1, 1) : 1;
+    meta.set(row.key, {
+      count: symbolCount,
+      index,
     });
   }
   return meta;
 }
 
+function reportPositions(rows: LoginReportRow[]) {
+  const positions = Array.from(new Set(rows.map((row) => row.position).filter(Boolean)));
+  return positions.length ? positions.join(' / ') : 'close / open / close&open';
+}
+
 function statusPriority(status: string) {
   const normalized = String(status || '').toUpperCase();
-  if (normalized === 'ERROR') return 4;
-  if (normalized === 'FAIL') return 3;
-  if (normalized === 'WARN') return 2;
-  if (normalized === 'UNKNOWN') return 1;
+  if (normalized === 'FAIL') return 5;
+  if (normalized === 'PASS') return 4;
+  if (normalized === 'WARN') return 3;
+  if (normalized === 'UNKNOWN') return 2;
+  if (normalized === 'ERROR') return 1;
   return 0;
 }
 
@@ -1684,17 +1963,36 @@ function compareReportCaseRows(left: LoginReportRow, right: LoginReportRow) {
   if (statusDiff !== 0) return statusDiff;
   const diff = (right.maxAbsDiff ?? Number.NEGATIVE_INFINITY) - (left.maxAbsDiff ?? Number.NEGATIVE_INFINITY);
   if (diff !== 0) return diff;
-  return left.login.localeCompare(right.login) || left.symbol.localeCompare(right.symbol);
+  return left.login.localeCompare(right.login) || left.symbol.localeCompare(right.symbol) || left.position.localeCompare(right.position);
 }
 
 function reportStatusOrder(status: string) {
   const normalized = String(status || '').toUpperCase();
-  if (normalized === 'ERROR') return 0;
-  if (normalized === 'FAIL') return 1;
+  if (normalized === 'FAIL') return 0;
+  if (normalized === 'PASS') return 1;
   if (normalized === 'WARN') return 2;
   if (normalized === 'UNKNOWN') return 3;
-  if (normalized === 'PASS') return 4;
+  if (normalized === 'ERROR') return 4;
   return 3;
+}
+
+function parseManualLoginInput(value: string): { logins: string[]; invalid: string[] } {
+  const parts = String(value || '')
+    .split(/[\s,，;；]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const logins: string[] = [];
+  const invalid: string[] = [];
+  for (const item of parts) {
+    if (!/^\d+$/.test(item)) {
+      invalid.push(item);
+      continue;
+    }
+    if (!logins.includes(item)) {
+      logins.push(item);
+    }
+  }
+  return { logins, invalid };
 }
 
 function statusClass(status: string) {
@@ -1777,9 +2075,10 @@ function targetLabel(targetId: string, monitorTargets: MonitorTargets | null, ru
   const conditions = asRecord(target.search_conditions);
   const login = firstText(conditions.login, target.login, dimensions.login);
   const symbol = displaySymbol(firstText(conditions.symbol, target.symbol, dimensions.symbol));
+  const position = firstText(conditions.position_label, target.position_label, dimensions.position_label, conditions.position, target.position, dimensions.position);
   const mt = firstText(conditions.safurisk_mt, target.safurisk_mt, dimensions.safurisk_mt);
   const server = firstText(conditions.riskhub_server_id, target.riskhub_server_id, dimensions.riskhub_server_id);
-  return `${login} · ${symbol} · Safu ${mt} · RH ${server}`;
+  return `${login} · ${symbol} · ${position} · Safu ${mt} · RH ${server}`;
 }
 
 function runLabel(run: MonitorRun) {
@@ -1830,6 +2129,10 @@ function numberSorter(key: keyof LoginReportRow) {
     const rightValue = numberOrNull(right[key]) ?? Number.NEGATIVE_INFINITY;
     return leftValue - rightValue;
   };
+}
+
+function textSorter(key: keyof LoginReportRow) {
+  return (left: LoginReportRow, right: LoginReportRow) => String(left[key] ?? '').localeCompare(String(right[key] ?? ''));
 }
 
 function uniqueLoginCount(rows: LoginReportRow[]) {
@@ -1914,6 +2217,23 @@ function statusCounts(rows: LoginReportRow[]) {
   );
 }
 
+function reportStatusFromCounts(counts: ReturnType<typeof statusCounts>, total: number, fallback: string) {
+  if (!total) return fallback || 'UNKNOWN';
+  if (counts.FAIL > 0) return 'FAIL';
+  if (counts.WARN > 0) return 'WARN';
+  if (counts.ERROR > 0) return 'ERROR';
+  if (counts.PASS > 0 && counts.PASS === total) return 'PASS';
+  return fallback || 'UNKNOWN';
+}
+
+function maxAbsDiffFromRows(rows: LoginReportRow[]) {
+  return maxNumber(
+    rows
+      .map((row) => row.maxAbsDiff)
+      .filter((value): value is number => value !== null && value !== undefined),
+  );
+}
+
 function numberText(value: number | null | undefined) {
   return value === null || value === undefined ? '-' : value.toFixed(4);
 }
@@ -1930,6 +2250,7 @@ function buildRiskhubTimeDecayUrl({
   riskhubServerId,
   symbol,
   position,
+  action,
   startDate,
   endDate,
 }: {
@@ -1937,6 +2258,7 @@ function buildRiskhubTimeDecayUrl({
   riskhubServerId: string;
   symbol: string;
   position: string;
+  action: string;
   startDate: string;
   endDate: string;
 }) {
@@ -1946,6 +2268,7 @@ function buildRiskhubTimeDecayUrl({
   appendQuery(params, 'server', riskhubServerId);
   appendQuery(params, 'symbol', symbol);
   appendQuery(params, 'position', position);
+  appendQuery(params, 'action', action);
   appendQuery(params, 'start_date', startDate);
   appendQuery(params, 'end_date', endDate);
   return `${RISKHUB_WEB_BASE_URL}/time-decay?${params.toString()}`;
@@ -1993,7 +2316,7 @@ function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginRe
     ['WARN', counts.WARN],
     ['FAIL', counts.FAIL],
     ['ERROR', counts.ERROR],
-    ['最大偏差', numberText(run.max_abs_diff)],
+    ['最大偏差', numberText(report.maxAbsDiff)],
     ['缺失点', missingPointTotal],
     ['无交易symbol跳过', skippedTotal],
     ['Symbol不存在通过', symbolUnavailableTotal],
@@ -2006,6 +2329,7 @@ function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginRe
     '状态',
     'Position',
     'Net Lots',
+    'Safu close数量',
     'Safurisk MT',
 	    'RiskHub Server',
 	    'Safu URL',
@@ -2015,13 +2339,12 @@ function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginRe
     'Common Points',
     '最大偏差',
     '最大偏差X轴时间',
+    systemValueLabel('Safu', report.position),
+    systemValueLabel('RiskHub', report.position),
+    '超阈值X轴时间',
     '平均偏差',
     'P95偏差',
     '缺失点',
-    '最差时间',
-    'Safurisk Y',
-    'RiskHub Y',
-    '最差 Abs Diff',
     '结论',
     '提示',
     '错误信息',
@@ -2041,6 +2364,7 @@ function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginRe
 	        { value: row.status, style: statusExcelStyle(row.status) },
 	        row.position,
 	        numberText(row.netLots),
+	        row.safuriskSymbolCloseCount ?? '-',
 	        row.safuriskMt,
 	        row.riskhubServerId,
 	        { value: 'Safu', href: row.safuriskUrl },
@@ -2050,13 +2374,12 @@ function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginRe
 	        row.commonPoints ?? '-',
         numberText(row.maxAbsDiff),
         row.worstTime,
+        numberText(row.worstSafurisk),
+        numberText(row.worstRiskhub),
+        row.overThresholdTimes || '-',
         numberText(row.avgAbsDiff),
         numberText(row.p95AbsDiff),
         row.missingPoints,
-        row.worstTime,
-        numberText(row.worstSafurisk),
-        numberText(row.worstRiskhub),
-        numberText(row.worstAbsDiff),
 	        row.conclusion,
 	        row.notice || '-',
 	        row.errorMessage,
@@ -2099,7 +2422,7 @@ function buildReadableReportSheetRows(
     ['X 轴窗口', report.window],
     ['Position', report.position],
     ['阈值', `abs diff < ${report.threshold}`],
-    ['最大偏差', numberText(run.max_abs_diff)],
+    ['最大偏差', numberText(report.maxAbsDiff)],
     [],
     [{ value: '三、结果统计', style: 'Section' }],
     ['Login 总数', rows.length],
@@ -2119,27 +2442,37 @@ function buildReadableReportSheetRows(
     [
       { value: 'Login', style: 'Header' },
       { value: 'Symbol', style: 'Header' },
+      { value: 'Position', style: 'Header' },
       { value: '状态', style: 'Header' },
+      { value: 'Safu close数量', style: 'Header' },
       { value: '最大偏差', style: 'Header' },
       { value: '最大偏差X轴时间', style: 'Header' },
+      { value: systemValueLabel('Safu', report.position), style: 'Header' },
+      { value: systemValueLabel('RiskHub', report.position), style: 'Header' },
+      { value: '超阈值X轴时间', style: 'Header' },
       { value: 'P95偏差', style: 'Header' },
       { value: '缺失点', style: 'Header' },
       { value: '结论', style: 'Header' },
       { value: '提示', style: 'Header' },
     ],
     ...(topRows.length
-      ? topRows.map((row) => [
+        ? topRows.map((row) => [
           row.login,
           row.symbol,
+          row.position,
           { value: row.status, style: statusExcelStyle(row.status) },
+          row.safuriskSymbolCloseCount ?? '-',
           numberText(row.maxAbsDiff),
           row.worstTime,
+          numberText(row.worstSafurisk),
+          numberText(row.worstRiskhub),
+          row.overThresholdTimes || '-',
           numberText(row.p95AbsDiff),
           row.missingPoints,
           row.conclusion,
           row.notice || '-',
         ])
-      : [['-', '-', '无优先关注账号', '-', '-', '-', '-', '-', '-']]),
+      : [['-', '-', '无优先关注账号', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-']]),
   ];
 }
 
@@ -2721,7 +3054,24 @@ async function downloadCurrentTimeDecayReport({
   highlights: string[];
 }) {
   const html = buildStandaloneTimeDecayReportHtml({ run, report, rows, highlights });
-  return saveHtmlText(`time-decay-report-${safeFilename(run.id)}.html`, html);
+  return saveHtmlText(timeDecayReportDownloadFilename(report, run), html);
+}
+
+function timeDecayReportDownloadFilename(report: TestReport, run: MonitorRun) {
+  const position = timeDecayReportPositionFilenamePart(report.position);
+  return `time-decay-${position}-report-${safeFilename(run.id)}.html`;
+}
+
+function timeDecayReportPositionFilenamePart(value: unknown) {
+  const text = optionalText(value).toLowerCase();
+  return (
+    text
+      .replace(/\s*\/\s*/g, '-')
+      .replace(/\s+/g, '-')
+      .replace(/[^a-z0-9&_-]+/g, '-')
+      .replace(/-+/g, '-')
+      .replace(/^-|-$/g, '') || 'unknown'
+  );
 }
 
 function buildStandaloneTimeDecayReportHtml({
@@ -2779,19 +3129,38 @@ function hydrateClonedReportTables(clone: HTMLElement, rows: LoginReportRow[]) {
 function buildStaticAntTestCasesTable(rows: LoginReportRow[]) {
   const caseRows = [...rows].sort(compareReportCaseRows);
   const loginSymbolMeta = buildLoginSymbolMeta(caseRows);
+  const position = caseRows[0]?.position || '';
   return `<div class="ant-table-wrapper css-dev-only-do-not-override-cjhjdd">
     <div class="ant-spin-nested-loading css-dev-only-do-not-override-cjhjdd">
       <div class="ant-spin-container">
         <div class="ant-table css-dev-only-do-not-override-cjhjdd static-export-table">
           <div class="ant-table-container">
             <div class="ant-table-content">
-              <table style="table-layout: auto;" data-static-paginated-table="time-decay-cases" data-page-size="12">
+              <table style="table-layout: fixed; width: 100%;" data-static-paginated-table="time-decay-cases" data-page-size="12">
+                <colgroup>
+                  <col style="width: 86px" />
+                  <col style="width: 142px" />
+                  <col style="width: 88px" />
+                  <col style="width: 102px" />
+                  <col style="width: 116px" />
+                  <col style="width: 84px" />
+                  <col style="width: 92px" />
+                  <col style="width: 76px" />
+                  <col style="width: 64px" />
+                  <col style="width: 100px" />
+                  <col style="width: 78px" />
+                  <col style="width: 150px" />
+                  <col style="width: 120px" />
+                </colgroup>
                 <thead class="ant-table-thead">
                   <tr>
                     <th class="ant-table-cell" scope="col">测试结果</th>
                     <th class="ant-table-cell" scope="col">Login / Symbol</th>
+                    <th class="ant-table-cell" scope="col">Position</th>
                     <th class="ant-table-cell" scope="col">Symbol 标志</th>
                     <th class="ant-table-cell" scope="col" style="text-align: right;">最大偏差 / X轴时间</th>
+                    <th class="ant-table-cell" scope="col" style="text-align: right;">${escapeHtml(systemValueLabel('Safu', position))}</th>
+                    <th class="ant-table-cell" scope="col" style="text-align: right;">${escapeHtml(systemValueLabel('RiskHub', position))}</th>
                     <th class="ant-table-cell" scope="col" style="text-align: right;">P95偏差</th>
                     <th class="ant-table-cell" scope="col" style="text-align: right;">缺失点</th>
                     <th class="ant-table-cell" scope="col">覆盖时间</th>
@@ -2814,18 +3183,26 @@ function buildStaticAntTestCasesTable(rows: LoginReportRow[]) {
 }
 
 function staticAntCaseRow(row: LoginReportRow, meta?: LoginSymbolMeta) {
+  const detailRow = row.overThresholdDetails.length
+    ? `<tr class="ant-table-expanded-row static-threshold-expand-row">
+        <td class="ant-table-cell" colspan="13">${staticThresholdDetails(row)}</td>
+      </tr>`
+    : '';
   return `<tr class="ant-table-row ant-table-row-level-0" data-row-key="${escapeAttribute(row.key)}">
     <td class="ant-table-cell">${staticStatus(row.status)}</td>
-    <td class="ant-table-cell"><div class="report-login-cell"><strong>${escapeHtml(row.login)}</strong><span>${escapeHtml(row.symbol)} · close ${escapeHtml(integerCell(row.selectedSymbolCloseCount))}</span></div></td>
+    <td class="ant-table-cell"><div class="report-login-cell"><strong>${escapeHtml(row.login)}</strong><span>${escapeHtml(row.symbol)} · ${escapeHtml(row.position)}</span></div></td>
+    <td class="ant-table-cell">${escapeHtml(row.position)}</td>
     <td class="ant-table-cell">${staticSymbolFlag(row, meta)}</td>
     <td class="ant-table-cell" style="text-align: right;">${staticMaxDiffCell(row)}</td>
+    <td class="ant-table-cell" style="text-align: right;">${escapeHtml(number4Cell(row.worstSafurisk))}</td>
+    <td class="ant-table-cell" style="text-align: right;">${escapeHtml(number4Cell(row.worstRiskhub))}</td>
     <td class="ant-table-cell" style="text-align: right;">${escapeHtml(number2Cell(row.p95AbsDiff))}</td>
     <td class="ant-table-cell" style="text-align: right;">${escapeHtml(row.missingPoints)}</td>
     <td class="ant-table-cell">${escapeHtml(row.coverage)}</td>
     <td class="ant-table-cell">${staticUrlLinks(row)}</td>
     <td class="ant-table-cell">${escapeHtml(row.conclusion)}</td>
     <td class="ant-table-cell">${escapeHtml(row.notice || row.errorMessage || '-')}</td>
-  </tr>`;
+  </tr>${detailRow}`;
 }
 
 function staticAntPaginationScript() {
@@ -2835,7 +3212,15 @@ function staticAntPaginationScript() {
     var id = table.getAttribute('data-static-paginated-table');
     var tbody = table.tBodies && table.tBodies[0];
     if (!id || !tbody) return;
-    var rows = Array.prototype.slice.call(tbody.rows);
+    var physicalRows = Array.prototype.slice.call(tbody.rows);
+    var rows = [];
+    physicalRows.forEach(function (row) {
+      if (row.classList.contains('static-threshold-expand-row') && rows.length) {
+        rows[rows.length - 1].push(row);
+      } else {
+        rows.push([row]);
+      }
+    });
     var pageSize = parseInt(table.getAttribute('data-page-size') || '12', 10);
     if (!Number.isFinite(pageSize) || pageSize <= 0) pageSize = 12;
     var pager = document.querySelector('[data-static-pager-for="' + id + '"]');
@@ -2907,8 +3292,10 @@ function staticAntPaginationScript() {
       if (currentPage > pageCount) currentPage = pageCount;
       var start = (currentPage - 1) * pageSize;
       var end = start + pageSize;
-      rows.forEach(function (row, index) {
-        row.style.display = index >= start && index < end ? '' : 'none';
+      rows.forEach(function (group, index) {
+        group.forEach(function (row) {
+          row.style.display = index >= start && index < end ? '' : 'none';
+        });
       });
       renderPager();
     }
@@ -2933,6 +3320,14 @@ function staticMaxDiffCell(row: LoginReportRow) {
   return `<div class="report-login-cell report-max-diff-cell"><strong>${escapeHtml(number2Cell(row.maxAbsDiff))}</strong><span>X轴 ${escapeHtml(row.worstTime || '-')}</span></div>`;
 }
 
+function staticThresholdDetails(row: LoginReportRow) {
+  if (!row.overThresholdDetails.length) return '-';
+  return `<details class="static-threshold-details">
+    <summary>超阈值 ${escapeHtml(row.overThresholdDetails.length)} 个</summary>
+    <div>${row.overThresholdDetails.map((item) => `<p>${escapeHtml(item)}</p>`).join('')}</div>
+  </details>`;
+}
+
 function staticStatus(status: unknown) {
   const normalized = String(status || 'UNKNOWN').toUpperCase();
   const className = normalized === 'PASS' ? 'success' : normalized === 'WARN' ? 'warning' : normalized === 'ERROR' ? 'volcano' : normalized === 'FAIL' ? 'error' : 'default';
@@ -2954,10 +3349,12 @@ function staticFailureCards(rows: LoginReportRow[]) {
 function staticCaseRow(row: LoginReportRow, meta?: LoginSymbolMeta) {
   return `<tr>
     <td>${staticStatus(row.status)}</td>
-    <td><div class="report-login-cell"><strong>${escapeHtml(row.login)}</strong><span>${escapeHtml(row.symbol)} · close ${escapeHtml(integerCell(row.selectedSymbolCloseCount))}</span></div></td>
+    <td><div class="report-login-cell"><strong>${escapeHtml(row.login)}</strong><span>${escapeHtml(row.symbol)} · ${escapeHtml(row.position)}</span></div></td>
+    <td>${escapeHtml(row.position)}</td>
     <td>${staticSymbolFlag(row, meta)}</td>
-    <td class="num">${escapeHtml(integerCell(row.selectedSymbolCloseCount))}</td>
     <td class="num">${staticMaxDiffCell(row)}</td>
+    <td class="num">${escapeHtml(number4Cell(row.worstSafurisk))}</td>
+    <td class="num">${escapeHtml(number4Cell(row.worstRiskhub))}</td>
     <td class="num">${escapeHtml(number2Cell(row.p95AbsDiff))}</td>
     <td class="num">${escapeHtml(row.missingPoints)}</td>
     <td>${escapeHtml(row.coverage)}</td>

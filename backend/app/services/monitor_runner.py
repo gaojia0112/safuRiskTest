@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 from datetime import datetime
 from time import perf_counter
 from typing import Any
@@ -23,9 +24,11 @@ from app.services.reports import create_report_snapshot_for_run
 from app.services.target_resolver import (
     NO_TRADE_SYMBOL_PLACEHOLDER,
     NO_TRADE_SYMBOL_SKIP_REASON,
+    TargetResolution,
     resolve_monitor_targets,
     run_dimension_summary,
     target_dimensions,
+    target_dimension_stats,
 )
 
 DEFAULT_TIME_DECAY_TARGET_CONCURRENCY = 3
@@ -52,9 +55,20 @@ async def run_monitor(
     trigger: str = "manual",
     start_date: str | None = None,
     end_date: str | None = None,
+    position_mode: str | None = None,
+    manual_logins: list[str] | None = None,
 ) -> MonitorRun:
     manual_date_range = _normalize_manual_date_range(start_date, end_date)
-    target_resolution = resolve_monitor_targets(monitor, date_range_override=manual_date_range)
+    normalized_position_mode = _normalize_position_mode(position_mode)
+    manual_login_specs = _normalize_manual_login_specs(manual_logins, normalized_position_mode)
+    target_resolution = _filter_target_resolution_by_position(
+        resolve_monitor_targets(
+            monitor,
+            date_range_override=manual_date_range,
+            runtime_include_logins=manual_login_specs,
+        ),
+        normalized_position_mode,
+    )
     targets = target_resolution.targets
     run = MonitorRun(
         id=new_id("run"),
@@ -103,6 +117,8 @@ async def run_monitor(
                 "strategy": (target_resolution.source_config or {}).get("strategy", "legacy_inline"),
                 "target_concurrency": _target_concurrency(monitor),
                 "manual_date_range": manual_date_range,
+                "position_mode": normalized_position_mode,
+                "manual_logins": [item["login"] for item in manual_login_specs],
             },
             "dimension_summary": run_dimension_summary(target_summaries),
             "details_count": len(all_details),
@@ -157,6 +173,77 @@ def _normalize_manual_date_range(start_date: str | None, end_date: str | None) -
     return {"start_date": start.isoformat(), "end_date": end.isoformat()}
 
 
+def _normalize_position_mode(position_mode: str | None) -> str | None:
+    if not position_mode:
+        return None
+    value = str(position_mode).strip().lower().replace("_", "&")
+    aliases = {
+        "close": "close",
+        "open": "open",
+        "close&open": "close&open",
+        "open&close": "close&open",
+        "close-open": "close&open",
+        "open-close": "close&open",
+        "all": None,
+    }
+    if value not in aliases:
+        raise ValueError("position_mode 仅支持 close、open、close&open")
+    return aliases[value]
+
+
+def _normalize_manual_login_specs(
+    manual_logins: list[str] | None,
+    position_mode: str | None,
+) -> list[dict[str, Any]]:
+    if not manual_logins:
+        return []
+
+    seen: set[str] = set()
+    specs: list[dict[str, Any]] = []
+    for raw_login in manual_logins:
+        login = str(raw_login or "").strip()
+        if not login:
+            continue
+        if not login.isdigit():
+            raise ValueError(f"手动添加 login 只支持数字：{login}")
+        if login in seen:
+            continue
+        seen.add(login)
+        spec: dict[str, Any] = {
+            "login": login,
+            "reason": "manual runtime Time Decay coverage",
+        }
+        if position_mode:
+            spec["position_modes"] = [position_mode]
+        specs.append(spec)
+
+    return specs
+
+
+def _filter_target_resolution_by_position(
+    target_resolution: TargetResolution,
+    position_mode: str | None,
+) -> TargetResolution:
+    if not position_mode:
+        return target_resolution
+    targets = [target for target in target_resolution.targets if str(target.get("position") or "") == position_mode]
+    stats = target_dimension_stats(targets)
+    stats["by_target_source_mode"] = _count_by_dimension_value(targets, "target_source_mode")
+    stats["resolved_sources"] = target_resolution.stats.get("resolved_sources", [])
+    stats["enabled_source_count"] = target_resolution.stats.get("enabled_source_count", 0)
+    stats["position_mode"] = position_mode
+    return replace(target_resolution, targets=targets, stats=stats)
+
+
+def _count_by_dimension_value(targets: list[dict[str, Any]], key: str) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for target in targets:
+        dimensions = target_dimensions(target)
+        value = str(dimensions.get(key) or target.get(key) or "unknown")
+        counts[value] = counts.get(value, 0) + 1
+    return counts
+
+
 async def run_target(
     monitor: Monitor,
     run: MonitorRun,
@@ -209,7 +296,7 @@ async def run_time_series_target(
     try:
         safurisk_response = await fetch_safurisk(target)
         riskhub_response = await fetch_riskhub(target)
-        selected_symbol_close_count = safurisk_response.get("_selected_symbol_close_count")
+        selected_symbol_count = safurisk_response.get("_selected_symbol_count")
 
         safurisk_path = write_json_artifact(
             run.id,
@@ -226,6 +313,10 @@ async def run_time_series_target(
 
         left = normalize_safurisk_time_decay(safurisk_response, target)
         right = normalize_riskhub_time_decay(riskhub_response, target)
+        selected_symbol_close_count = left.source_count
+        safurisk_symbol_count = selected_symbol_count if selected_symbol_count is not None else left.source_count
+        safurisk_symbol_close_count = selected_symbol_close_count
+        riskhub_symbol_count = right.source_count
         result = compare_time_series(left, right, monitor.compare_rule)
         summary = {
             **result.summary,
@@ -236,18 +327,32 @@ async def run_time_series_target(
             "login": target.get("login"),
             "symbol": target.get("symbol"),
             "position": target.get("position"),
+            "position_label": target.get("position_label"),
             "selected_symbol_close_count": selected_symbol_close_count,
+            "selected_symbol_count": selected_symbol_count,
+            "safurisk_symbol_count": safurisk_symbol_count,
+            "safurisk_symbol_close_count": safurisk_symbol_close_count,
+            "riskhub_symbol_count": riskhub_symbol_count,
             "safurisk_mt": target.get("safurisk_mt"),
             "riskhub_server_id": target.get("riskhub_server_id"),
+            "safurisk_order_type": target.get("safurisk", {}).get("order_type"),
+            "riskhub_action": target.get("riskhub", {}).get("action"),
             "search_conditions": {
                 "login": target.get("login"),
                 "symbol": target.get("symbol"),
                 "position": target.get("position"),
+                "position_label": target.get("position_label"),
                 "safurisk_mt": target.get("safurisk_mt"),
                 "riskhub_server_id": target.get("riskhub_server_id"),
+                "safurisk_order_type": target.get("safurisk", {}).get("order_type"),
+                "riskhub_action": target.get("riskhub", {}).get("action"),
                 "start_date": target.get("start_date"),
                 "end_date": target.get("end_date"),
                 "selected_symbol_close_count": selected_symbol_close_count,
+                "selected_symbol_count": selected_symbol_count,
+                "safurisk_symbol_count": safurisk_symbol_count,
+                "safurisk_symbol_close_count": safurisk_symbol_close_count,
+                "riskhub_symbol_count": riskhub_symbol_count,
                 "window": (monitor.compare_rule or {}).get("window"),
                 "thresholds": (monitor.compare_rule or {}).get("thresholds"),
             },
@@ -377,9 +482,10 @@ async def fetch_safurisk(target: dict[str, Any]) -> dict[str, Any]:
         web_origin=settings.safurisk_base_url,
         storage_state=storage,
     )
-    symbols = await fetch_safurisk_symbols(client, target)
+    symbol_position = _safurisk_symbol_position(target)
+    symbols = await fetch_safurisk_symbols(client, target, position=symbol_position)
     _validate_safurisk_symbol(symbols, target)
-    selected_symbol_close_count = _selected_symbol_close_count(symbols, target)
+    selected_symbol_count = _selected_symbol_count(symbols, target)
     payload = {
         "mt": int(target["safurisk_mt"]),
         "login": int(target["login"]),
@@ -389,19 +495,34 @@ async def fetch_safurisk(target: dict[str, Any]) -> dict[str, Any]:
         "products": [target["symbol"]],
         "direction": int(target["safurisk"]["direction"]),
         "orderType": int(target["safurisk"]["order_type"]),
-        "position": target["safurisk"]["position"],
     }
     response = await client.post("/api/reports/client-financials/time-decay", payload)
+    response["_request_payload"] = payload
     if isinstance(symbols.get("data"), list):
         response["_symbols"] = symbols["data"]
-    if selected_symbol_close_count is not None:
-        response["_selected_symbol_close_count"] = selected_symbol_close_count
+    if selected_symbol_count is not None:
+        response["_selected_symbol_count"] = selected_symbol_count
     return response
 
 
-async def fetch_safurisk_symbols(client: ApiClient, target: dict[str, Any]) -> dict[str, Any]:
+async def fetch_safurisk_symbols(
+    client: ApiClient,
+    target: dict[str, Any],
+    position: str | None = None,
+) -> dict[str, Any]:
     if target.get("safurisk", {}).get("validate_symbols", True) is False:
         return {"code": 200, "data": []}
+    symbol_position = position or _safurisk_symbol_position(target)
+    if symbol_position == "close" and target.get("selected_symbol_close_count") is not None:
+        return {
+            "code": 200,
+            "data": [
+                {
+                    "symbol": target.get("symbol"),
+                    "count": target.get("selected_symbol_close_count"),
+                }
+            ],
+        }
     return await client.get(
         "/api/reports/client-financials/time-decay/symbols",
         {
@@ -409,7 +530,7 @@ async def fetch_safurisk_symbols(client: ApiClient, target: dict[str, Any]) -> d
             "login": int(target["login"]),
             "startDate": target["start_date"],
             "endDate": target["end_date"],
-            "position": target["safurisk"]["position"],
+            "position": symbol_position,
         },
     )
 
@@ -433,7 +554,7 @@ def _validate_safurisk_symbol(symbols_response: dict[str, Any], target: dict[str
         )
 
 
-def _selected_symbol_close_count(symbols_response: dict[str, Any], target: dict[str, Any]) -> int | None:
+def _selected_symbol_count(symbols_response: dict[str, Any], target: dict[str, Any]) -> int | None:
     symbols = symbols_response.get("data")
     if not isinstance(symbols, list):
         return None
@@ -448,6 +569,10 @@ def _selected_symbol_close_count(symbols_response: dict[str, Any], target: dict[
         except (TypeError, ValueError):
             return None
     return None
+
+
+def _safurisk_symbol_position(target: dict[str, Any]) -> str:
+    return str((target.get("safurisk") or {}).get("position") or target.get("position") or "close")
 
 
 async def fetch_riskhub(target: dict[str, Any]) -> dict[str, Any]:
@@ -465,12 +590,13 @@ async def fetch_riskhub(target: dict[str, Any]) -> dict[str, Any]:
         "mode": target["riskhub"]["mode"],
         "action": target["riskhub"]["action"],
         "cmd": target["riskhub"]["cmd"],
-        "position": target["riskhub"]["position"],
         "time_decay_min": target["riskhub"]["time_decay_min"],
         "time_decay_max": target["riskhub"]["time_decay_max"],
         "time_ranges": "",
     }
-    return await client.get("/api/v1/time-decay/chart", params)
+    response = await client.get("/api/v1/time-decay/chart", params)
+    response["_request_params"] = params
+    return response
 
 
 def _target_skipped_pass(
@@ -495,8 +621,11 @@ def _target_skipped_pass(
         "start_date": target.get("start_date"),
         "end_date": target.get("end_date"),
         "position": target.get("position"),
+        "position_label": target.get("position_label"),
         "safurisk_mt": target.get("safurisk_mt"),
         "riskhub_server_id": target.get("riskhub_server_id"),
+        "safurisk_order_type": target.get("safurisk", {}).get("order_type"),
+        "riskhub_action": target.get("riskhub", {}).get("action"),
         "status": "PASS",
         "skip_time_decay": True,
         "skip_reason": reason,
@@ -514,8 +643,11 @@ def _target_skipped_pass(
             "login": target.get("login"),
             "symbol": None,
             "position": target.get("position"),
+            "position_label": target.get("position_label"),
             "safurisk_mt": target.get("safurisk_mt"),
             "riskhub_server_id": target.get("riskhub_server_id"),
+            "safurisk_order_type": target.get("safurisk", {}).get("order_type"),
+            "riskhub_action": target.get("riskhub", {}).get("action"),
             "start_date": target.get("start_date"),
             "end_date": target.get("end_date"),
             "window": (monitor.compare_rule or {}).get("window"),
@@ -549,8 +681,11 @@ def _target_symbol_unavailable_pass(
         "start_date": target.get("start_date"),
         "end_date": target.get("end_date"),
         "position": target.get("position"),
+        "position_label": target.get("position_label"),
         "safurisk_mt": target.get("safurisk_mt"),
         "riskhub_server_id": target.get("riskhub_server_id"),
+        "safurisk_order_type": target.get("safurisk", {}).get("order_type"),
+        "riskhub_action": target.get("riskhub", {}).get("action"),
         "status": "PASS",
         "notice": exc.notice,
         "symbol_unavailable": True,
@@ -568,8 +703,11 @@ def _target_symbol_unavailable_pass(
             "login": target.get("login"),
             "symbol": target.get("symbol"),
             "position": target.get("position"),
+            "position_label": target.get("position_label"),
             "safurisk_mt": target.get("safurisk_mt"),
             "riskhub_server_id": target.get("riskhub_server_id"),
+            "safurisk_order_type": target.get("safurisk", {}).get("order_type"),
+            "riskhub_action": target.get("riskhub", {}).get("action"),
             "start_date": target.get("start_date"),
             "end_date": target.get("end_date"),
             "window": (monitor.compare_rule or {}).get("window"),
@@ -604,8 +742,11 @@ def _target_riskhub_no_exact_series_pass(
         "start_date": target.get("start_date"),
         "end_date": target.get("end_date"),
         "position": target.get("position"),
+        "position_label": target.get("position_label"),
         "safurisk_mt": target.get("safurisk_mt"),
         "riskhub_server_id": target.get("riskhub_server_id"),
+        "safurisk_order_type": target.get("safurisk", {}).get("order_type"),
+        "riskhub_action": target.get("riskhub", {}).get("action"),
         "status": "PASS",
         "notice": RISKHUB_NO_EXACT_SERIES_NOTICE,
         "riskhub_no_exact_series": True,
@@ -623,8 +764,11 @@ def _target_riskhub_no_exact_series_pass(
             "login": target.get("login"),
             "symbol": target.get("symbol"),
             "position": target.get("position"),
+            "position_label": target.get("position_label"),
             "safurisk_mt": target.get("safurisk_mt"),
             "riskhub_server_id": target.get("riskhub_server_id"),
+            "safurisk_order_type": target.get("safurisk", {}).get("order_type"),
+            "riskhub_action": target.get("riskhub", {}).get("action"),
             "start_date": target.get("start_date"),
             "end_date": target.get("end_date"),
             "window": (monitor.compare_rule or {}).get("window"),
@@ -649,8 +793,12 @@ def _target_error(target: dict[str, Any], error_type: str, message: str) -> tupl
             "symbol": target.get("symbol"),
             "start_date": target.get("start_date"),
             "end_date": target.get("end_date"),
+            "position": target.get("position"),
+            "position_label": target.get("position_label"),
             "safurisk_mt": target.get("safurisk_mt"),
             "riskhub_server_id": target.get("riskhub_server_id"),
+            "safurisk_order_type": target.get("safurisk", {}).get("order_type"),
+            "riskhub_action": target.get("riskhub", {}).get("action"),
             "status": "ERROR",
             "error_type": error_type,
             "error_message": message,
@@ -659,8 +807,11 @@ def _target_error(target: dict[str, Any], error_type: str, message: str) -> tupl
                 "login": target.get("login"),
                 "symbol": target.get("symbol"),
                 "position": target.get("position"),
+                "position_label": target.get("position_label"),
                 "safurisk_mt": target.get("safurisk_mt"),
                 "riskhub_server_id": target.get("riskhub_server_id"),
+                "safurisk_order_type": target.get("safurisk", {}).get("order_type"),
+                "riskhub_action": target.get("riskhub", {}).get("action"),
                 "start_date": target.get("start_date"),
                 "end_date": target.get("end_date"),
             },

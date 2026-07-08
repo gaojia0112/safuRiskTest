@@ -816,6 +816,13 @@ def _merge_target_resolution(
                     "limit": TIME_DECAY_TARGET_LOGIN_LIMIT,
                     "dedupe_by": ["login"],
                 },
+                "include_logins": [
+                    {
+                        "login": "6004885",
+                        "position_modes": ["close"],
+                        "reason": "manual close Time Decay coverage",
+                    }
+                ],
                 "group_by": ["login", "symbol"],
                 "safurisk_mt": 53,
                 "riskhub_server_mapping": {"41": 1, "43": 3, "45": 7, "51": 2, "53": 4, "55": 6},
