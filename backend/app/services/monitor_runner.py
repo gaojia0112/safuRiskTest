@@ -31,7 +31,7 @@ from app.services.target_resolver import (
     target_dimension_stats,
 )
 
-DEFAULT_TIME_DECAY_TARGET_CONCURRENCY = 3
+DEFAULT_TIME_DECAY_TARGET_CONCURRENCY = 4
 RISKHUB_NO_EXACT_SERIES_ERROR = "riskhub response has no exact series for"
 RISKHUB_NO_EXACT_SERIES_NOTICE = "执行错误：riskhub response has no exact series for"
 
@@ -57,15 +57,24 @@ async def run_monitor(
     end_date: str | None = None,
     position_mode: str | None = None,
     manual_logins: list[str] | None = None,
+    overview_source: str | None = None,
+    target_limit: int | None = None,
+    target_offset: int | None = None,
 ) -> MonitorRun:
     manual_date_range = _normalize_manual_date_range(start_date, end_date)
     normalized_position_mode = _normalize_position_mode(position_mode)
+    normalized_overview_source = _normalize_overview_source(overview_source)
+    normalized_target_limit = _normalize_target_limit(target_limit)
+    normalized_target_offset = _normalize_target_offset(target_offset)
     manual_login_specs = _normalize_manual_login_specs(manual_logins, normalized_position_mode)
     target_resolution = _filter_target_resolution_by_position(
         resolve_monitor_targets(
             monitor,
             date_range_override=manual_date_range,
             runtime_include_logins=manual_login_specs,
+            runtime_overview_source=normalized_overview_source,
+            runtime_target_limit=normalized_target_limit,
+            runtime_target_offset=normalized_target_offset,
         ),
         normalized_position_mode,
     )
@@ -119,6 +128,9 @@ async def run_monitor(
                 "manual_date_range": manual_date_range,
                 "position_mode": normalized_position_mode,
                 "manual_logins": [item["login"] for item in manual_login_specs],
+                "overview_source": normalized_overview_source,
+                "target_limit": normalized_target_limit,
+                "target_offset": normalized_target_offset,
             },
             "dimension_summary": run_dimension_summary(target_summaries),
             "details_count": len(all_details),
@@ -189,6 +201,49 @@ def _normalize_position_mode(position_mode: str | None) -> str | None:
     if value not in aliases:
         raise ValueError("position_mode 仅支持 close、open、close&open")
     return aliases[value]
+
+
+def _normalize_overview_source(overview_source: str | None) -> str | None:
+    if not overview_source:
+        return None
+    value = str(overview_source).strip()
+    if not value:
+        return None
+    normalized = value.replace(" ", "").replace("_", "").replace("-", "").upper()
+    aliases = {
+        "ALL": None,
+        "MT5LIVE": "MT5Live",
+        "MT5": "MT5Live",
+        "MT4LIVE": "MT4Live",
+        "MT4": "MT4Live",
+    }
+    if normalized not in aliases:
+        raise ValueError("overview_source 仅支持 MT5Live、MT4Live")
+    return aliases[normalized]
+
+
+def _normalize_target_limit(target_limit: int | None) -> int | None:
+    if target_limit is None:
+        return None
+    try:
+        value = int(target_limit)
+    except (TypeError, ValueError):
+        raise ValueError("target_limit 仅支持 1-100 的整数") from None
+    if value < 1 or value > 100:
+        raise ValueError("target_limit 仅支持 1-100 的整数")
+    return value
+
+
+def _normalize_target_offset(target_offset: int | None) -> int | None:
+    if target_offset is None:
+        return None
+    try:
+        value = int(target_offset)
+    except (TypeError, ValueError):
+        raise ValueError("target_offset 仅支持 0-1000 的整数") from None
+    if value < 0 or value > 1000:
+        raise ValueError("target_offset 仅支持 0-1000 的整数")
+    return value
 
 
 def _normalize_manual_login_specs(
@@ -294,8 +349,10 @@ async def run_time_series_target(
         return _target_skipped_pass(monitor=monitor, run=run, target=target, dimensions=dimensions)
 
     try:
-        safurisk_response = await fetch_safurisk(target)
-        riskhub_response = await fetch_riskhub(target)
+        safurisk_response, riskhub_response = await asyncio.gather(
+            fetch_safurisk(target),
+            fetch_riskhub(target),
+        )
         selected_symbol_count = safurisk_response.get("_selected_symbol_count")
 
         safurisk_path = write_json_artifact(

@@ -33,6 +33,9 @@ export type RunMonitorPayload = {
   end_date?: string;
   position_mode?: string;
   manual_logins?: string[];
+  overview_source?: string;
+  target_limit?: number;
+  target_offset?: number;
 };
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {

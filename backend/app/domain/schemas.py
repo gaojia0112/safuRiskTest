@@ -263,6 +263,9 @@ class RunRequest(BaseModel):
     end_date: str | None = None
     position_mode: str | None = None
     manual_logins: list[str] | None = None
+    overview_source: str | None = None
+    target_limit: int | None = None
+    target_offset: int | None = None
 
 
 class SchemaPreviewRequest(BaseModel):

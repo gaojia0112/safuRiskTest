@@ -1120,6 +1120,9 @@ async def run_monitor_endpoint(
             end_date=(payload.end_date if payload else None),
             position_mode=(payload.position_mode if payload else None),
             manual_logins=(payload.manual_logins if payload else None),
+            overview_source=(payload.overview_source if payload else None),
+            target_limit=(payload.target_limit if payload else None),
+            target_offset=(payload.target_offset if payload else None),
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

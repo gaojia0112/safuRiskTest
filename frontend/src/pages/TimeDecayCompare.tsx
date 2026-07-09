@@ -1,4 +1,4 @@
-import { Alert, App, Button, Card, DatePicker, Input, Select, Space, Spin, Table, Tooltip } from 'antd';
+import { Alert, App, Button, Card, DatePicker, Input, InputNumber, Select, Space, Spin, Table, Tooltip } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
 import { BarChart3, Clock3, Download, ExternalLink, Gauge, GitCompareArrows, KeyRound, Play, RefreshCw, RotateCcw, Save, Table2, Target } from 'lucide-react';
 import type { ReactNode } from 'react';
@@ -17,6 +17,17 @@ const NO_TRADE_SYMBOL_PLACEHOLDER = '__NO_SYMBOL__';
 const NO_TRADE_SYMBOL_NOTICE = '此用户当前无交易symbol';
 const RISKHUB_NO_EXACT_SERIES_ERROR = 'riskhub response has no exact series for';
 const RISKHUB_NO_EXACT_SERIES_NOTICE = '执行错误：riskhub response has no exact series for';
+const OVERVIEW_SOURCE_OPTIONS = [
+  { label: '全部 Source', value: 'all' },
+  { label: 'MT5Live', value: 'MT5Live' },
+  { label: 'MT4Live', value: 'MT4Live' },
+];
+const TARGET_LIMIT_OPTIONS = [
+  { label: '取 10 个', value: '10' },
+  { label: '取 20 个', value: '20' },
+  { label: '取 30 个', value: '30' },
+  { label: '自定义', value: 'custom' },
+];
 const { RangePicker } = DatePicker;
 
 type TimeDecayView = 'overview' | 'login-report' | 'xy-detail' | 'allure-report';
@@ -149,6 +160,10 @@ export default function TimeDecayCompare({
   const dateRangeInitialized = useRef(false);
   const [runDateRange, setRunDateRange] = useState<DateRangeValue>(null);
   const [manualLoginInput, setManualLoginInput] = useState('');
+  const [overviewSource, setOverviewSource] = useState('all');
+  const [targetLimitMode, setTargetLimitMode] = useState('30');
+  const [customTargetLimit, setCustomTargetLimit] = useState<number | null>(30);
+  const [targetOffset, setTargetOffset] = useState<number | null>(0);
 
   const load = async (preferredRunId?: string | null, options: { resolveTargets?: boolean } = {}) => {
     setLoading(true);
@@ -317,6 +332,16 @@ export default function TimeDecayCompare({
       message.warning(`手动添加 login 只支持数字：${manualLogins.invalid.join('、')}`);
       return;
     }
+    const targetLimit = resolvedTargetLimit(targetLimitMode, customTargetLimit);
+    if (targetLimit === null) {
+      message.warning('取值数量请输入 1-100 的整数');
+      return;
+    }
+    const resolvedOffset = resolvedTargetOffset(targetOffset);
+    if (resolvedOffset === null) {
+      message.warning('跳过数量请输入 0-1000 的整数');
+      return;
+    }
 
     setRunning(true);
     try {
@@ -325,6 +350,9 @@ export default function TimeDecayCompare({
         end_date: formatDayjsDate(runDateRange[1]),
         position_mode: positionMode,
         manual_logins: manualLogins.logins,
+        overview_source: overviewSource === 'all' ? undefined : overviewSource,
+        target_limit: targetLimit,
+        target_offset: resolvedOffset,
       });
       const firstTargetId = firstRunTargetId(result);
       setRuns((current) => upsertRun(current, result));
@@ -436,6 +464,55 @@ export default function TimeDecayCompare({
               placeholder={['开始日期', '结束日期']}
             />
           </div>
+          {view === 'overview' ? (
+            <div className="time-decay-overview-source">
+              <span>Source</span>
+              <Select
+                value={overviewSource}
+                options={OVERVIEW_SOURCE_OPTIONS}
+                disabled={running}
+                onChange={setOverviewSource}
+                popupMatchSelectWidth={false}
+              />
+            </div>
+          ) : null}
+          {view === 'overview' ? (
+            <div className="time-decay-target-limit">
+              <span>取值数量</span>
+              <Select
+                value={targetLimitMode}
+                options={TARGET_LIMIT_OPTIONS}
+                disabled={running}
+                onChange={setTargetLimitMode}
+                popupMatchSelectWidth={false}
+              />
+              {targetLimitMode === 'custom' ? (
+                <InputNumber
+                  min={1}
+                  max={100}
+                  precision={0}
+                  value={customTargetLimit}
+                  disabled={running}
+                  onChange={(value) => setCustomTargetLimit(value)}
+                  placeholder="1-100"
+                />
+              ) : null}
+            </div>
+          ) : null}
+          {view === 'overview' ? (
+            <div className="time-decay-target-offset">
+              <span>跳过前</span>
+              <InputNumber
+                min={0}
+                max={1000}
+                precision={0}
+                value={targetOffset}
+                disabled={running}
+                onChange={(value) => setTargetOffset(value)}
+                placeholder="0"
+              />
+            </div>
+          ) : null}
           {view === 'overview' ? (
             <div className="time-decay-manual-login">
               <span>手动 Login</span>
@@ -941,7 +1018,8 @@ function AllureStyleReport({
 }) {
   const total = rows.length;
   const passed = counts.PASS;
-  const passRate = total ? Math.round((passed / total) * 100) : 0;
+  const passRateTotal = passRateEligibleTotal(counts);
+  const passRate = passRateTotal ? Math.round((passed / passRateTotal) * 100) : 0;
   const maxAbsDiff = maxNumber(
     rows
       .map((row) => row.maxAbsDiff)
@@ -969,12 +1047,12 @@ function AllureStyleReport({
           <div className={`allure-verdict allure-verdict-${testReport?.tone ?? 'info'}`}>
             <span>{testReport?.tone === 'fail' ? 'FAILED' : testReport?.tone === 'warn' ? 'ATTENTION' : testReport?.tone === 'pass' ? 'PASSED' : 'PENDING'}</span>
             <strong>{passRate}%</strong>
-            <small>Pass Rate</small>
+            <small>Pass Rate，不含 ERROR</small>
           </div>
         </div>
 
         <div className="allure-meta-grid">
-          <Info label="数据来源" value={testReport?.source ?? 'Safurisk Overview netLots Top 30'} />
+          <Info label="数据来源" value={testReport?.source ?? 'Safurisk Watch List Top 30'} />
           <Info label="X 轴窗口" value={testReport?.window ?? '-'} />
           <Info label="Position" value={testReport?.position ?? 'close'} />
           <Info label="阈值" value={`abs diff < ${threshold}`} />
@@ -1764,7 +1842,7 @@ function buildTestReport(
     window: windowText(window),
     threshold,
     position,
-    source: 'Safurisk Overview netLots Top 30',
+    source: timeDecayDataSourceLabel(run),
     totalLogins: uniqueLoginCount(rows),
     verdict,
     tone,
@@ -2064,6 +2142,17 @@ function positiveInteger(value: unknown) {
   return Number.isInteger(numberValue) && numberValue > 0 ? numberValue : null;
 }
 
+function resolvedTargetLimit(mode: string, customValue: number | null) {
+  const value = mode === 'custom' ? customValue : Number(mode);
+  if (value === null) return null;
+  return Number.isInteger(value) && value >= 1 && value <= 100 ? value : null;
+}
+
+function resolvedTargetOffset(value: number | null) {
+  if (value === null) return null;
+  return Number.isInteger(value) && value >= 0 && value <= 1000 ? value : null;
+}
+
 function targetLabel(targetId: string, monitorTargets: MonitorTargets | null, run: MonitorRun | null) {
   const target =
     arrayFrom((run?.summary as Record<string, unknown> | undefined)?.targets).find(
@@ -2215,6 +2304,18 @@ function statusCounts(rows: LoginReportRow[]) {
     },
     { PASS: 0, WARN: 0, FAIL: 0, ERROR: 0, UNKNOWN: 0 },
   );
+}
+
+function timeDecayDataSourceLabel(run: MonitorRun) {
+  const targetResolution = asRecord(asRecord(run.summary).target_resolution);
+  const limit = positiveInteger(targetResolution.target_limit) ?? 30;
+  const offset = Number(targetResolution.target_offset ?? 0);
+  const source = optionalText(targetResolution.overview_source);
+  return `Safurisk Watch List ${offset > 0 ? `跳过前 ${offset} · ` : ''}取 ${limit}${source ? ` · ${source}` : ''}`;
+}
+
+function passRateEligibleTotal(counts: ReturnType<typeof statusCounts>) {
+  return counts.PASS + counts.WARN + counts.FAIL + counts.UNKNOWN;
 }
 
 function reportStatusFromCounts(counts: ReturnType<typeof statusCounts>, total: number, fallback: string) {

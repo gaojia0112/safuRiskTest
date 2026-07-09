@@ -104,6 +104,9 @@ def resolve_monitor_targets(
     monitor: Monitor,
     date_range_override: dict[str, str] | None = None,
     runtime_include_logins: list[dict[str, Any]] | None = None,
+    runtime_overview_source: str | None = None,
+    runtime_target_limit: int | None = None,
+    runtime_target_offset: int | None = None,
 ) -> TargetResolution:
     schema = monitor.schema_definition or {}
     config = schema.get("target_resolution") or {}
@@ -129,6 +132,9 @@ def resolve_monitor_targets(
             )
         elif source_type == "safurisk_overview_api":
             source = _with_runtime_include_logins(source, runtime_include_logins)
+            source = _with_runtime_overview_source(source, runtime_overview_source)
+            source = _with_runtime_target_limit(source, runtime_target_limit)
+            source = _with_runtime_target_offset(source, runtime_target_offset)
             raw_targets, source_mode = _resolve_safurisk_overview_targets(
                 source=source,
                 warnings=warnings,
@@ -210,6 +216,36 @@ def _with_runtime_include_logins(
             "runtime": True,
         }
     merged["include_logins"] = list(configured_specs.values())
+    return merged
+
+
+def _with_runtime_overview_source(source: dict[str, Any], runtime_overview_source: str | None) -> dict[str, Any]:
+    if not runtime_overview_source:
+        return source
+    merged = dict(source)
+    merged["overview_source_filter"] = runtime_overview_source
+    return merged
+
+
+def _with_runtime_target_limit(source: dict[str, Any], runtime_target_limit: int | None) -> dict[str, Any]:
+    if runtime_target_limit is None:
+        return source
+    merged = dict(source)
+    merged["target_limit"] = runtime_target_limit
+    target_selection = dict(source.get("target_selection") or {})
+    target_selection["limit"] = runtime_target_limit
+    merged["target_selection"] = target_selection
+    return merged
+
+
+def _with_runtime_target_offset(source: dict[str, Any], runtime_target_offset: int | None) -> dict[str, Any]:
+    if runtime_target_offset is None:
+        return source
+    merged = dict(source)
+    merged["target_offset"] = runtime_target_offset
+    target_selection = dict(source.get("target_selection") or {})
+    target_selection["offset"] = runtime_target_offset
+    merged["target_selection"] = target_selection
     return merged
 
 
@@ -525,17 +561,31 @@ def _resolve_safurisk_overview_targets(
         warnings.append(f"target source {source_id} returned no Safurisk Overview rows")
         return [], "live_overview_empty"
 
+    overview_source_filter = _overview_source_filter(source)
+    if overview_source_filter:
+        rows = [row for row in rows if _overview_source_matches(row.get("source"), overview_source_filter)]
+        if not rows:
+            warnings.append(f"target source {source_id} returned no Safurisk Overview rows for source={overview_source_filter}")
+            return [], "live_overview_empty"
+
+    rows = [dict(row, __row_index=index) for index, row in enumerate(rows)]
+    preserve_order = bool(source.get("preserve_order"))
     sort_field = str(source.get("sort_field") or "netLots")
-    sorted_rows = sorted(rows, key=lambda row: _number_value(row.get(sort_field)), reverse=True)
+    sorted_rows = rows if preserve_order else sorted(rows, key=lambda row: _number_value(row.get(sort_field)), reverse=True)
     target_limit = _positive_int(source.get("target_limit") or source.get("limit"))
+    target_offset = _non_negative_int(source.get("target_offset") or source.get("offset")) or 0
 
     selected_logins: list[str] = []
     selected_login_set: set[str] = set()
+    skipped_logins = 0
     for row in sorted_rows:
         if target_limit is not None and len(selected_logins) >= target_limit:
             break
         login = _string_value(_first_present(row, ["login", "account_login", "mt_login"]))
         if not login or login in selected_login_set:
+            continue
+        if skipped_logins < target_offset:
+            skipped_logins += 1
             continue
         selected_logins.append(login)
         selected_login_set.add(login)
@@ -574,13 +624,21 @@ def _resolve_safurisk_overview_targets(
         }
         _apply_included_overview_login_spec(synthetic_row, spec)
         rows_for_selected_logins.append(synthetic_row)
-    rows_for_selected_logins.sort(
-        key=lambda row: (
-            login_rank.get(_string_value(_first_present(row, ["login", "account_login", "mt_login"])), 0),
-            -_number_value(row.get(sort_field)),
-            _first_string_value(row, ["symbol", "coreSym", "core_sym"]).upper(),
+    if preserve_order:
+        rows_for_selected_logins.sort(
+            key=lambda row: (
+                login_rank.get(_string_value(_first_present(row, ["login", "account_login", "mt_login"])), 0),
+                _positive_int(row.get("__row_index")) or 0,
+            )
         )
-    )
+    else:
+        rows_for_selected_logins.sort(
+            key=lambda row: (
+                login_rank.get(_string_value(_first_present(row, ["login", "account_login", "mt_login"])), 0),
+                -_number_value(row.get(sort_field)),
+                _first_string_value(row, ["symbol", "coreSym", "core_sym"]).upper(),
+            )
+        )
 
     seen_login_symbols: set[tuple[str, str]] = set()
     targets: list[dict[str, Any]] = []
@@ -639,6 +697,7 @@ def _resolve_safurisk_overview_targets(
                             "longLots",
                             "shortLots",
                             "source",
+                            "server",
                             "book",
                             "group",
                             "coreGroup",
@@ -655,6 +714,7 @@ def _resolve_safurisk_overview_targets(
                         "overview_symbol_missing": skip_time_decay or None,
                         "source_rank": login_rank.get(login),
                         "symbol_rank": sum(1 for item in targets if item.get("login") == login) + 1,
+                        "overview_source_filter": overview_source_filter,
                     },
                 },
                 source=source,
@@ -673,10 +733,31 @@ def _fetch_safurisk_overview_rows(source: dict[str, Any]) -> list[dict[str, Any]
         base_url=settings.safurisk_base_url,
         storage_state=BrowserStorageState(settings.safurisk_storage_state_path),
     )
-    params = dict(source.get("request_params") or {})
-    if "groupBy" not in params and source.get("group_by") is not None:
-        params["groupBy"] = source.get("group_by")
+    base_params = dict(source.get("request_params") or {})
+    if "groupBy" not in base_params and source.get("group_by") is not None:
+        base_params["groupBy"] = source.get("group_by")
+    target_limit = _positive_int(source.get("target_limit") or source.get("limit"))
+    target_offset = _non_negative_int(source.get("target_offset") or source.get("offset")) or 0
+    page_size_param = str(source.get("page_size_param") or "")
+    if target_limit is not None and page_size_param:
+        base_params[page_size_param] = target_limit + target_offset
+    overview_source_filter = _overview_source_filter(source)
+    if overview_source_filter:
+        source_param = str(source.get("source_param") or "source")
+        filtered_params = {**base_params, source_param: _overview_source_request_value(source, overview_source_filter)}
+        try:
+            return _fetch_safurisk_overview_rows_with_params(client, source, filtered_params)
+        except Exception:
+            return _fetch_safurisk_overview_rows_with_params(client, source, base_params)
 
+    return _fetch_safurisk_overview_rows_with_params(client, source, base_params)
+
+
+def _fetch_safurisk_overview_rows_with_params(
+    client: _SafuriskSyncClient,
+    source: dict[str, Any],
+    params: dict[str, Any],
+) -> list[dict[str, Any]]:
     json_errors: list[str] = []
     try:
         payload = client.get_json(str(source.get("endpoint_path") or "/api/home/overview"), params=params)
@@ -699,6 +780,35 @@ def _fetch_safurisk_overview_rows(source: dict[str, Any]) -> list[dict[str, Any]
             export_errors.append(str(exc))
 
     raise ValueError(f"json failed: {'; '.join(json_errors)}; export failed: {'; '.join(export_errors)}")
+
+
+def _overview_source_filter(source: dict[str, Any]) -> str | None:
+    return _canonical_overview_source(source.get("overview_source_filter") or source.get("source_filter"))
+
+
+def _overview_source_request_value(source: dict[str, Any], canonical_source: str) -> Any:
+    values = source.get("source_request_values") or {}
+    if isinstance(values, dict):
+        return values.get(canonical_source) or values.get(canonical_source.upper()) or canonical_source
+    return canonical_source
+
+
+def _canonical_overview_source(value: Any) -> str | None:
+    text = str(value or "").strip()
+    if not text:
+        return None
+    normalized = re.sub(r"[^A-Z0-9]+", "", text.upper())
+    aliases = {
+        "MT5LIVE": "MT5Live",
+        "MT5": "MT5Live",
+        "MT4LIVE": "MT4Live",
+        "MT4": "MT4Live",
+    }
+    return aliases.get(normalized)
+
+
+def _overview_source_matches(row_source: Any, expected_source: str) -> bool:
+    return _canonical_overview_source(row_source) == expected_source
 
 
 def _fetch_safurisk_overview_export_rows(
@@ -909,6 +1019,16 @@ def _positive_int(value: Any) -> int | None:
     except (TypeError, ValueError):
         return None
     return number if number > 0 else None
+
+
+def _non_negative_int(value: Any) -> int | None:
+    if value is None or value == "":
+        return None
+    try:
+        number = int(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number >= 0 else None
 
 
 def _int_or_default(value: Any, default: int) -> int:

@@ -13,7 +13,7 @@ TIME_DECAY_MONITOR_ID = "monitor_time_decay_balance_curve"
 WALLET_BALANCE_MONITOR_ID = "monitor_wallet_balance_reconciliation"
 TIME_DECAY_MONITOR_TITLE = "Time Decay平仓交易走势一致性监控"
 TIME_DECAY_TARGET_LOGIN_LIMIT = 30
-TIME_DECAY_TARGET_CONCURRENCY = 3
+TIME_DECAY_TARGET_CONCURRENCY = 4
 
 
 def seed_default_monitor(db: Session) -> None:
@@ -361,30 +361,30 @@ def _data_sources() -> list[dict[str, Any]]:
         },
         {
             "id": "ds_safurisk_overview_page",
-            "name": "Safurisk Overview Net Lots Login Source",
+            "name": "Safurisk Watch List Login Source",
             "system": "safurisk",
-            "source_type": "page_backed_overview_api",
+            "source_type": "page_backed_watchlist_api",
             "environment": "prod",
             "status": "ACTIVE",
             "owner": "risk-data-quality",
             "credential_ref": ".auth/safurisk-prod.json",
-            "endpoint": "https://safurisk.com/dashboard/overview",
+            "endpoint": "https://safurisk.com/watch-list",
             "config": {
                 "auth_mode": "browser_storage_state",
-                "discovery_path": "/api/home/overview",
-                "export_fallback_path": "/api/home/overview/export",
+                "discovery_path": "/api/watchlist/page",
+                "export_fallback_path": "/api/watchlist/export",
                 "target_mapping": {
                     "login": "login",
-                    "safurisk_mt": ["mt", "mtServer"],
+                    "safurisk_mt": ["mt", "mtServer", "source"],
                     "riskhub_server_id": "server_mapping.safurisk_mt",
                     "symbol": ["symbol", "coreSym"],
-                    "sort_field": "netLots",
+                    "order_by": "watch-list page order",
                 },
                 "server_mapping": {"41": 1, "43": 3, "45": 7, "51": 2, "53": 4, "55": 6},
                 "initial_limit": TIME_DECAY_TARGET_LOGIN_LIMIT,
                 "supported_metrics": ["metric_time_decay_balance_curve"],
             },
-            "tags": ["safurisk", "overview", "net-lots", "target-source"],
+            "tags": ["safurisk", "watch-list", "target-source"],
         },
         {
             "id": "ds_safurisk_client_financials_page",
@@ -793,42 +793,38 @@ def _merge_target_resolution(
         },
         "sources": [
             {
-                "id": "safurisk_overview_net_lots_top_30",
+                "id": "safurisk_watchlist_top_n",
                 "type": "safurisk_overview_api",
                 "enabled": True,
-                "description": "从 Safurisk Overview 实时读取 login/symbol 列表数据，按 netLots 降序去重取前 30 个 login。",
+                "description": "从 Safurisk Watch List 实时读取 login 列表数据，按页面列表顺序去重取指定数量的 login。",
                 "data_source_id": "ds_safurisk_overview_page",
-                "page_url": "https://safurisk.com/dashboard/overview",
+                "page_url": "https://safurisk.com/watch-list",
                 "endpoint_discovery": {
-                    "known_path_pattern": "/api/home/overview",
-                    "export_fallback_path": "/api/home/overview/export",
-                    "method": "http_overview_with_csv_export_fallback",
+                    "known_path_pattern": "/api/watchlist/page",
+                    "export_fallback_path": "/api/watchlist/export",
+                    "method": "http_watchlist_with_export_fallback",
                     "auth_state_ref": ".auth/safurisk-prod.json",
                     "status": "requires_valid_auth_or_refresh_token",
                 },
-                "resolver_mode": "live_overview_net_lots_desc",
-                "endpoint_path": "/api/home/overview",
-                "export_endpoint_path": "/api/home/overview/export",
-                "sort_field": "netLots",
+                "resolver_mode": "live_watchlist_page_order",
+                "endpoint_path": "/api/watchlist/page",
+                "export_endpoint_path": "/api/watchlist/export",
+                "preserve_order": True,
+                "request_params": {"page": 1, "isArchived": 0},
+                "page_size_param": "size",
+                "source_param": "source",
+                "source_request_values": {"MT4Live": 41, "MT5Live": 51},
                 "target_limit": TIME_DECAY_TARGET_LOGIN_LIMIT,
                 "target_selection": {
-                    "order_by": "netLots desc",
+                    "order_by": "watch-list page order",
                     "limit": TIME_DECAY_TARGET_LOGIN_LIMIT,
                     "dedupe_by": ["login"],
                 },
-                "include_logins": [
-                    {
-                        "login": "6004885",
-                        "position_modes": ["close"],
-                        "reason": "manual close Time Decay coverage",
-                    }
-                ],
-                "group_by": ["login", "symbol"],
                 "safurisk_mt": 53,
                 "riskhub_server_mapping": {"41": 1, "43": 3, "45": 7, "51": 2, "53": 4, "55": 6},
                 "riskhub_server_lookup_enabled": True,
                 "default_symbol": "GBPUSD",
-                "account_group": "overview_net_lots_top_30",
+                "account_group": "watchlist_top_n",
                 "priority": "normal",
             },
             {
