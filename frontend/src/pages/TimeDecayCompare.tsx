@@ -8,7 +8,7 @@ import { api } from '../api/client';
 import type { ComparisonDetail, Monitor, MonitorRun, MonitorTargets } from '../api/types';
 import { DiffChart } from '../components/DiffChart';
 import { StatusBadge } from '../components/StatusBadge';
-import { saveHtmlText } from '../utils/download';
+import { saveBinaryFile, saveHtmlText } from '../utils/download';
 
 const MONITOR_ID = 'monitor_time_decay_balance_curve';
 const SAFURISK_WEB_BASE_URL = 'https://safurisk.com';
@@ -44,6 +44,15 @@ type PointRow = {
   abs_diff: number | null;
   status: string;
   flags: string[];
+};
+
+type XYDetailExportRow = PointRow & {
+  login: string;
+  symbol: string;
+  position: string;
+  safuriskMt: string;
+  riskhubServerId: string;
+  dateRange: string;
 };
 
 type ComparisonOption = {
@@ -294,6 +303,10 @@ export default function TimeDecayCompare({
     () => loginReportRows.find((row) => row.targetId === activeTargetId) || null,
     [loginReportRows, activeTargetId],
   );
+  const allXYPointRows = useMemo(
+    () => buildAllXYPointRows(details, loginReportRows, compareWindow, threshold),
+    [details, loginReportRows, compareWindow.min, compareWindow.max, compareWindow.maxExclusive, threshold],
+  );
   const resolvedTargetCount = targetsResolved ? sourceTargetCount : uniqueLoginCount(loginReportRows);
   const hasDisplayData = comparisonOptions.length > 0;
   const testReport = useMemo(
@@ -397,6 +410,31 @@ export default function TimeDecayCompare({
       message.success(`Excel 已导出：${loginReportRows.length} 条列表数据`);
     } catch (error) {
       message.error(error instanceof Error ? error.message : '导出 Excel 失败');
+    } finally {
+      setExporting(false);
+    }
+  };
+
+  const exportAllXYDetails = async () => {
+    if (!activeRun) {
+      message.warning('没有可导出的 Run，请先运行对比');
+      return;
+    }
+    if (!allXYPointRows.length) {
+      message.warning(detailLoading ? 'X-Y 明细还在加载，请稍后再导出' : '当前 Run 没有可导出的 X-Y 明细');
+      return;
+    }
+    setExporting(true);
+    try {
+      const content = buildXYDetailsXlsx(activeRun, testReport, allXYPointRows);
+      saveBinaryFile(
+        timeDecayXYDetailFilename(positionMode, activeRun),
+        content,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      message.success(`X-Y 明细 Excel 已导出：${allXYPointRows.length} 个点位，覆盖 ${uniqueXYLogins(allXYPointRows)} 个 login`);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '导出 X-Y 明细失败');
     } finally {
       setExporting(false);
     }
@@ -816,7 +854,17 @@ export default function TimeDecayCompare({
                   <Table2 size={15} />
                   X-Y 对比明细
                 </div>
-                <span>{activeTargetId ? targetLabel(activeTargetId, filteredMonitorTargets, activeRun) : '请选择 login'}</span>
+                <div className="basic-table-header-actions">
+                  <span>{activeTargetId ? targetLabel(activeTargetId, filteredMonitorTargets, activeRun) : '请选择 login'}</span>
+                  <Button
+                    icon={<Download size={14} />}
+                    onClick={exportAllXYDetails}
+                    disabled={!activeRun || !allXYPointRows.length}
+                    loading={exporting || detailLoading}
+                  >
+                    导出全部 Excel
+                  </Button>
+                </div>
               </div>
               <div className="basic-detail-condition-grid">
                 <Info label="Login" value={conditions.login} />
@@ -1518,6 +1566,47 @@ function buildPointRows(points: ComparisonDetail[], threshold: number): PointRow
       flags: normalizeFlags(point.flags),
     }))
     .sort((left, right) => Number(left.time || 0) - Number(right.time || 0));
+}
+
+function buildAllXYPointRows(
+  details: ComparisonDetail[],
+  reportRows: LoginReportRow[],
+  window: TimeWindow,
+  threshold: number,
+): XYDetailExportRow[] {
+  const reportRowByTarget = new Map(reportRows.map((row) => [row.targetId, row]));
+  return details
+    .filter((detail) => detail.time_value !== null && timeInWindow(detail.time_value, window))
+    .map((detail, index) => {
+      const reportRow = reportRowByTarget.get(detail.target_id);
+      return {
+        key: `${detail.target_id}-${detail.time_value ?? 'na'}-${index}`,
+        target_id: detail.target_id,
+        login: reportRow?.login || '-',
+        symbol: reportRow?.symbol || '-',
+        position: reportRow?.position || '-',
+        safuriskMt: reportRow?.safuriskMt || '-',
+        riskhubServerId: reportRow?.riskhubServerId || '-',
+        dateRange: reportRow?.dateRange || '-',
+        time: detail.time_value,
+        x: detail.time_value === null ? '-' : `${detail.time_value}s`,
+        safurisk_y: detail.left_value,
+        riskhub_y: detail.right_value,
+        diff: detail.diff,
+        abs_diff: detail.abs_diff,
+        status: correctedPointStatus(detail.status, detail.abs_diff, threshold),
+        flags: normalizeFlags(detail.flags),
+      };
+    })
+    .sort((left, right) => {
+      const loginCompare = left.login.localeCompare(right.login);
+      if (loginCompare !== 0) return loginCompare;
+      const symbolCompare = left.symbol.localeCompare(right.symbol);
+      if (symbolCompare !== 0) return symbolCompare;
+      const positionCompare = left.position.localeCompare(right.position);
+      if (positionCompare !== 0) return positionCompare;
+      return Number(left.time || 0) - Number(right.time || 0);
+    });
 }
 
 function chartPointStats(points: ComparisonDetail[]) {
@@ -2495,6 +2584,85 @@ function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginRe
 	    { name: 'Login time decay对比报表', rows: detailSheet },
 	  ]);
 	}
+
+function buildXYDetailsXlsx(run: MonitorRun, report: TestReport | null, rows: XYDetailExportRow[]) {
+  const counts = rows.reduce(
+    (result, row) => {
+      const status = String(row.status || 'UNKNOWN').toUpperCase();
+      result[status] = (result[status] || 0) + 1;
+      return result;
+    },
+    {} as Record<string, number>,
+  );
+  const summaryRows: Array<Array<unknown | ExcelCellInput>> = [
+    [{ value: '指标', style: 'Header' }, { value: '值', style: 'Header' }],
+    ['生成时间', new Date().toLocaleString()],
+    ['Run', run.id],
+    ['Run 状态', run.status],
+    ['数据来源', report?.source || '-'],
+    ['查询日期', report?.dateRange || '-'],
+    ['X 轴窗口', report?.window || '-'],
+    ['Position', report?.position || '-'],
+    ['Login 数', uniqueXYLogins(rows)],
+    ['Symbol 记录数', uniqueXYTargets(rows)],
+    ['点位数', rows.length],
+    ['PASS 点位', counts.PASS || 0],
+    ['WARN 点位', counts.WARN || 0],
+    ['FAIL 点位', counts.FAIL || 0],
+    ['ERROR 点位', counts.ERROR || 0],
+  ];
+  const detailSheet: Array<Array<unknown | ExcelCellInput>> = [
+    [
+      { value: 'Login', style: 'Header' },
+      { value: 'Symbol', style: 'Header' },
+      { value: 'Position', style: 'Header' },
+      { value: 'Safurisk MT', style: 'Header' },
+      { value: 'RiskHub Server', style: 'Header' },
+      { value: '日期范围', style: 'Header' },
+      { value: 'X(time)', style: 'Header' },
+      { value: 'Safurisk Y', style: 'Header' },
+      { value: 'RiskHub Y', style: 'Header' },
+      { value: 'Diff', style: 'Header' },
+      { value: 'Abs Diff', style: 'Header' },
+      { value: '状态', style: 'Header' },
+      { value: 'Flags', style: 'Header' },
+      { value: 'Target ID', style: 'Header' },
+    ],
+    ...rows.map((row) => [
+      row.login,
+      row.symbol,
+      row.position,
+      row.safuriskMt,
+      row.riskhubServerId,
+      row.dateRange,
+      row.x,
+      row.safurisk_y ?? '-',
+      row.riskhub_y ?? '-',
+      row.diff ?? '-',
+      row.abs_diff ?? '-',
+      { value: row.status, style: statusExcelStyle(row.status) },
+      flagText(row.flags),
+      row.target_id,
+    ]),
+  ];
+
+  return buildXlsxArchive([
+    { name: '导出说明', rows: summaryRows },
+    { name: 'X-Y 对比明细', rows: detailSheet },
+  ]);
+}
+
+function timeDecayXYDetailFilename(positionMode: TimeDecayPositionMode, run: MonitorRun) {
+  return `time-decay-${timeDecayReportPositionFilenamePart(positionMode)}-xy-detail-${safeFilename(run.id)}.xlsx`;
+}
+
+function uniqueXYLogins(rows: XYDetailExportRow[]) {
+  return new Set(rows.map((row) => row.login).filter((value) => value && value !== '-')).size;
+}
+
+function uniqueXYTargets(rows: XYDetailExportRow[]) {
+  return new Set(rows.map((row) => row.target_id).filter(Boolean)).size;
+}
 
 function buildReadableReportSheetRows(
   report: TestReport,

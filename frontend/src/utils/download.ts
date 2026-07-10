@@ -43,6 +43,12 @@ export async function saveHtmlText(filename: string, html: string) {
   return true;
 }
 
+export function saveBinaryFile(filename: string, content: BlobPart, type = 'application/octet-stream') {
+  const blob = new Blob([content], { type });
+  downloadBlob(blob, filename.trim() || 'download.bin');
+  return true;
+}
+
 function downloadBlob(blob: Blob, filename: string) {
   const objectUrl = URL.createObjectURL(blob);
   const anchor = document.createElement('a');

@@ -3771,6 +3771,21 @@ a {
   padding-bottom: 12px;
 }
 
+.basic-table-header-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 0;
+}
+
+.basic-table-header-actions > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .basic-footnote {
   color: #667386;
   font-size: 12px;
