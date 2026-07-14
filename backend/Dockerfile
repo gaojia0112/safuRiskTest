@@ -1,4 +1,4 @@
-FROM docker.m.daocloud.io/library/python:3.12-slim
+FROM mcr.microsoft.com/playwright/python:v1.45.1-jammy
 
 ENV PYTHONDONTWRITEBYTECODE=1
 ENV PYTHONUNBUFFERED=1

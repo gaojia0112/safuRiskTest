@@ -25,10 +25,11 @@ from app.db.models import Monitor, MonitorRun, ReportSnapshot
 TIME_DECAY_MONITOR_ID = "monitor_time_decay_balance_curve"
 RISKHUB_NO_EXACT_SERIES_ERROR = "riskhub response has no exact series for"
 RISKHUB_NO_EXACT_SERIES_NOTICE = "执行错误：riskhub response has no exact series for"
+LOCAL_REPORT_ROOT = Path("/tmp/risk-data-tests-exports") / "reports"
 
 
 def write_active_traders_test_report(result: dict[str, Any]) -> dict[str, str]:
-    report_dir = settings.artifact_dir / "reports" / "active-traders"
+    report_dir = _local_report_dir("active-traders")
     report_dir.mkdir(parents=True, exist_ok=True)
 
     run_id = str(result.get("run_id") or "active_traders")
@@ -54,7 +55,7 @@ def write_active_traders_test_report(result: dict[str, Any]) -> dict[str, str]:
 
 
 def write_safu_alter_test_report(result: dict[str, Any]) -> dict[str, str]:
-    report_dir = settings.artifact_dir / "reports" / "safu-alter"
+    report_dir = _local_report_dir("safu-alter")
     report_dir.mkdir(parents=True, exist_ok=True)
 
     run_id = str(result.get("run_id") or "safu_alter")
@@ -80,7 +81,7 @@ def write_safu_alter_test_report(result: dict[str, Any]) -> dict[str, str]:
 
 
 def write_safu_trade_records_test_report(result: dict[str, Any]) -> dict[str, str]:
-    report_dir = settings.artifact_dir / "reports" / "safu-trade-records"
+    report_dir = _local_report_dir("safu-trade-records")
     report_dir.mkdir(parents=True, exist_ok=True)
 
     run_id = str(result.get("run_id") or "safu_trade_records")
@@ -111,7 +112,7 @@ def write_latest_test_report(run: MonitorRun, monitor: Monitor, report: ReportSn
     if report is None:
         return None
 
-    report_dir = settings.artifact_dir / "reports" / "time-decay"
+    report_dir = _local_report_dir("time-decay")
     report_dir.mkdir(parents=True, exist_ok=True)
 
     filename = f"{_safe_filename(run.id)}.html"
@@ -823,7 +824,12 @@ def _time_decay_payload(run: MonitorRun, monitor: Monitor, report: ReportSnapsho
         for target in time_decay.get("targets") or []
         if isinstance(target, dict)
     }
-    rows = [_report_row(target, target_reports.get(str(target.get("target_id") or ""))) for target in targets]
+    rows = [
+        row
+        for target in targets
+        if not _is_no_trade_symbol_target(target)
+        for row in [_report_row(target, target_reports.get(str(target.get("target_id") or "")))]
+    ]
     counts = _status_counts(rows)
     threshold = time_decay.get("threshold")
     window = time_decay.get("window") or {}
@@ -850,7 +856,7 @@ def _time_decay_payload(run: MonitorRun, monitor: Monitor, report: ReportSnapsho
         "duration_ms": run.duration_ms,
         "threshold": threshold,
         "window": window,
-        "total_targets": run.total_targets,
+        "total_targets": len(rows),
         "login_count": login_count,
         "counts": counts,
         "max_abs_diff": run.max_abs_diff,
@@ -918,6 +924,23 @@ def _report_row(target: dict[str, Any], target_report: dict[str, Any] | None) ->
         "error_message": error_message,
         "conclusion": conclusion,
     }
+
+
+def _is_no_trade_symbol_target(target: dict[str, Any]) -> bool:
+    dimensions = target.get("dimensions") if isinstance(target.get("dimensions"), dict) else {}
+    symbol = str(
+        target.get("symbol")
+        or dimensions.get("symbol")
+        or (target.get("search_conditions") or {}).get("symbol")
+        or ""
+    ).strip()
+    return bool(
+        target.get("skip_time_decay")
+        or target.get("no_trade_symbol")
+        or target.get("overview_symbol_missing")
+        or dimensions.get("overview_symbol_missing")
+        or symbol == "__NO_SYMBOL__"
+    )
 
 
 def _render_time_decay_html(payload: dict[str, Any]) -> str:
@@ -1286,6 +1309,10 @@ def _escape(value: Any) -> str:
 
 def _safe_filename(value: str) -> str:
     return "".join(char if char.isalnum() or char in {"_", "-"} else "_" for char in value)[:120] or "latest"
+
+
+def _local_report_dir(module: str) -> Path:
+    return LOCAL_REPORT_ROOT / module
 
 
 def _host_artifact_path(path: Any) -> str:

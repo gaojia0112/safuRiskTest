@@ -11,7 +11,7 @@ from datetime import datetime
 from urllib.parse import parse_qs, quote
 from sqlalchemy import desc, func
 from sqlalchemy.orm import Session
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 import xlwt
 
@@ -29,6 +29,7 @@ from app.db.models import (
     ReportSnapshot,
 )
 from app.db.session import get_db
+from app.core.config import settings
 from app.domain.schemas import (
     AutomationDefinitionOut,
     AutomationDefinitionUpsert,
@@ -60,6 +61,7 @@ from app.services.automation import preview_automation
 from app.services.active_traders_compare import run_active_traders_compare
 from app.services.incidents import update_incident_status
 from app.services.local_test_reports import (
+    LOCAL_REPORT_ROOT,
     write_active_traders_test_report,
     write_latest_test_report,
     write_safu_alter_test_report,
@@ -186,7 +188,7 @@ def get_local_report(module: str, filename: str, download: bool = False) -> File
     allowed_modules = {"active-traders", "time-decay", "safu-alter", "safu-trade-records"}
     if module not in allowed_modules or not _is_safe_report_filename(filename):
         raise HTTPException(status_code=404, detail="Report not found")
-    report_path = Path("/app/artifacts") / "reports" / module / filename
+    report_path = LOCAL_REPORT_ROOT / module / filename
     if not report_path.exists():
         raise HTTPException(status_code=404, detail="Report not found")
     media_type = "text/html" if filename.endswith(".html") else "application/json"
@@ -1086,11 +1088,36 @@ def get_monitor(monitor_id: str, db: Session = Depends(get_db)) -> Monitor:
 
 
 @router.get("/monitors/{monitor_id}/targets")
-def get_monitor_targets(monitor_id: str, db: Session = Depends(get_db)) -> dict:
+def get_monitor_targets(
+    monitor_id: str,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    overview_source: str | None = None,
+    target_source_page: str | None = None,
+    overview_symbol_category: str | None = None,
+    overview_symbols: list[str] | None = Query(default=None),
+    target_limit: int | None = None,
+    target_offset: int | None = None,
+    db: Session = Depends(get_db),
+) -> dict:
     monitor = db.get(Monitor, monitor_id)
     if not monitor:
         raise HTTPException(status_code=404, detail="Monitor not found")
-    resolution = resolve_monitor_targets(monitor)
+    date_range_override = (
+        {"start_date": start_date, "end_date": end_date}
+        if start_date and end_date
+        else None
+    )
+    resolution = resolve_monitor_targets(
+        monitor,
+        date_range_override=date_range_override,
+        runtime_overview_source=overview_source,
+        runtime_target_source_page=target_source_page,
+        runtime_overview_symbol_category=overview_symbol_category,
+        runtime_overview_symbols=overview_symbols,
+        runtime_target_limit=target_limit,
+        runtime_target_offset=target_offset,
+    )
     return {
         "monitor_id": monitor.id,
         "target_resolution": resolution.source_config,
@@ -1121,6 +1148,9 @@ async def run_monitor_endpoint(
             position_mode=(payload.position_mode if payload else None),
             manual_logins=(payload.manual_logins if payload else None),
             overview_source=(payload.overview_source if payload else None),
+            target_source_page=(payload.target_source_page if payload else None),
+            overview_symbol_category=(payload.overview_symbol_category if payload else None),
+            overview_symbols=(payload.overview_symbols if payload else None),
             target_limit=(payload.target_limit if payload else None),
             target_offset=(payload.target_offset if payload else None),
         )
@@ -1154,6 +1184,88 @@ def list_details(run_id: str, db: Session = Depends(get_db)) -> list[ComparisonD
         .order_by(ComparisonDetail.target_id, ComparisonDetail.time_value)
         .all()
     )
+
+
+@router.get("/runs/{run_id}/time-decay/riskhub-json")
+def get_time_decay_riskhub_json(
+    run_id: str,
+    target_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return _time_decay_artifact_json(
+        run_id=run_id,
+        target_id=target_id,
+        summary_key="riskhub_artifact",
+        filename="riskhub_response.redacted.json",
+        label="RiskHub",
+        db=db,
+    )
+
+
+@router.get("/runs/{run_id}/time-decay/safurisk-json")
+def get_time_decay_safurisk_json(
+    run_id: str,
+    target_id: str,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    return _time_decay_artifact_json(
+        run_id=run_id,
+        target_id=target_id,
+        summary_key="safurisk_artifact",
+        filename="safurisk_response.redacted.json",
+        label="Safu",
+        db=db,
+    )
+
+
+def _time_decay_artifact_json(
+    *,
+    run_id: str,
+    target_id: str,
+    summary_key: str,
+    filename: str,
+    label: str,
+    db: Session,
+) -> dict[str, Any]:
+    run = db.get(MonitorRun, run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Run not found")
+
+    target_summary = _run_target_summary(run, target_id)
+    artifact = str(target_summary.get(summary_key) or "").strip()
+    path = Path(artifact) if artifact else settings.artifact_dir / "runs" / run_id / target_id / filename
+    safe_path = _safe_artifact_path(path, run_id)
+    if not safe_path.exists():
+        raise HTTPException(status_code=404, detail=f"{label} JSON artifact not found for selected target")
+    try:
+        payload = json.loads(safe_path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise HTTPException(status_code=500, detail=f"{label} JSON artifact is invalid") from exc
+
+    return {
+        "run_id": run_id,
+        "target_id": target_id,
+        "system": label,
+        "artifact": str(safe_path),
+        "payload": payload,
+    }
+
+
+def _run_target_summary(run: MonitorRun, target_id: str) -> dict[str, Any]:
+    for item in (run.summary or {}).get("targets") or []:
+        if isinstance(item, dict) and str(item.get("target_id") or "") == str(target_id):
+            return item
+    raise HTTPException(status_code=404, detail="Target not found in selected run")
+
+
+def _safe_artifact_path(path: Path, run_id: str) -> Path:
+    root = (settings.artifact_dir / "runs" / run_id).resolve()
+    resolved = path.resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid artifact path") from exc
+    return resolved
 
 
 @router.post("/exports/time-decay-login-report")
@@ -1370,12 +1482,12 @@ def _build_time_decay_login_report_xls(report: dict[str, Any], rows: list[Any]) 
         "Rank",
         "Login",
         "Symbol",
+        "Source",
         "状态",
         "Position",
         "Net Lots",
         "Safu close数量",
         "Safurisk MT",
-        "RiskHub Server",
         "日期范围",
         "点位数",
         "Common Points",
@@ -1400,12 +1512,12 @@ def _build_time_decay_login_report_xls(report: dict[str, Any], rows: list[Any]) 
             index,
             row.get("login") or "-",
             row.get("symbol") or "-",
+            row.get("source") or "-",
             row.get("status") or "-",
             row.get("position") or "-",
             _number_or_text(row.get("netLots")),
             _number_or_text(row.get("safuriskSymbolCloseCount") or row.get("selectedSymbolCloseCount")),
             row.get("safuriskMt") or "-",
-            row.get("riskhubServerId") or "-",
             row.get("dateRange") or "-",
             _int_value(row.get("points")),
             _number_or_text(row.get("commonPoints")),
@@ -1428,7 +1540,7 @@ def _build_time_decay_login_report_xls(report: dict[str, Any], rows: list[Any]) 
 
     _set_xls_widths(
         sheet,
-        [8, 38, 16, 12, 12, 12, 16, 14, 16, 24, 10, 14, 12, 12, 12, 12, 10, 12, 12, 12, 14, 42, 30, 60, 72, 72],
+        [8, 38, 16, 16, 12, 12, 12, 16, 14, 24, 10, 14, 12, 12, 12, 12, 10, 12, 12, 12, 14, 42, 30, 60, 72, 72],
     )
 
     output = BytesIO()

@@ -20,6 +20,7 @@ import type {
   SafuAlterRun,
   SafuTradeRecordsRun,
   TargetInventoryOverview,
+  TimeDecayRiskhubJson,
 } from './types';
 
 export type SaveReportResponse = {
@@ -34,9 +35,24 @@ export type RunMonitorPayload = {
   position_mode?: string;
   manual_logins?: string[];
   overview_source?: string;
+  target_source_page?: string;
+  overview_symbol_category?: string;
+  overview_symbols?: string[];
   target_limit?: number;
   target_offset?: number;
 };
+
+export type MonitorTargetsParams = Pick<
+  RunMonitorPayload,
+  | 'start_date'
+  | 'end_date'
+  | 'overview_source'
+  | 'target_source_page'
+  | 'overview_symbol_category'
+  | 'overview_symbols'
+  | 'target_limit'
+  | 'target_offset'
+>;
 
 async function request<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -100,7 +116,8 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   monitor: (id: string) => request<Monitor>(`/api/monitors/${id}`),
-  monitorTargets: (id: string) => request<MonitorTargets>(`/api/monitors/${id}/targets`),
+  monitorTargets: (id: string, params?: MonitorTargetsParams) =>
+    request<MonitorTargets>(`/api/monitors/${id}/targets${queryString(params)}`),
   targetOverview: () => request<TargetInventoryOverview>('/api/targets/overview'),
   runMonitor: (id: string, payload?: RunMonitorPayload) =>
     request<MonitorRun>(`/api/monitors/${id}/run`, {
@@ -111,6 +128,14 @@ export const api = {
   run: (id: string) => request<MonitorRun>(`/api/runs/${id}`),
   findings: (runId: string) => request<Finding[]>(`/api/runs/${runId}/findings`),
   details: (runId: string) => request<ComparisonDetail[]>(`/api/runs/${runId}/details`),
+  timeDecayRiskhubJson: (runId: string, targetId: string) =>
+    request<TimeDecayRiskhubJson>(
+      `/api/runs/${encodeURIComponent(runId)}/time-decay/riskhub-json?target_id=${encodeURIComponent(targetId)}`,
+    ),
+  timeDecaySafuriskJson: (runId: string, targetId: string) =>
+    request<TimeDecayRiskhubJson>(
+      `/api/runs/${encodeURIComponent(runId)}/time-decay/safurisk-json?target_id=${encodeURIComponent(targetId)}`,
+    ),
   incidents: () => request<Incident[]>('/api/incidents'),
   ackIncident: (id: string) => request<Incident>(`/api/incidents/${id}/ack`, { method: 'POST' }),
   resolveIncident: (id: string) => request<Incident>(`/api/incidents/${id}/resolve`, { method: 'POST' }),
@@ -158,3 +183,20 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 };
+
+function queryString(params?: Record<string, unknown>) {
+  if (!params) return '';
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value === undefined || value === null || value === '') return;
+    if (Array.isArray(value)) {
+      value.forEach((item) => {
+        if (item !== undefined && item !== null && item !== '') query.append(key, String(item));
+      });
+      return;
+    }
+    query.set(key, String(value));
+  });
+  const text = query.toString();
+  return text ? `?${text}` : '';
+}

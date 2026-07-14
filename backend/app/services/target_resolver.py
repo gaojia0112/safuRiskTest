@@ -4,9 +4,12 @@ import csv
 import io
 import json
 import re
+import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -14,6 +17,14 @@ import httpx
 
 from app.core.config import settings
 from app.db.models import Monitor
+from app.domain.time_decay_symbols import (
+    CATEGORY_ALL,
+    CATEGORY_NONE,
+    TIME_DECAY_SYMBOL_CATEGORIES,
+    normalize_time_decay_symbol_category,
+    time_decay_symbol_category,
+    time_decay_symbols_for_category,
+)
 from app.services.auth_state import BrowserStorageState
 from app.services.http_client import (
     SAFURISK_AUTH_TOKEN_KEY,
@@ -24,6 +35,7 @@ from app.services.http_client import (
 
 
 BUSINESS_DATE_TZ = ZoneInfo("Asia/Shanghai")
+_PLAYWRIGHT_THREAD_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="client-financials-playwright")
 
 
 @dataclass(frozen=True)
@@ -52,6 +64,7 @@ DIMENSION_KEYS = [
     "business_unit",
     "source_rank",
     "symbol_rank",
+    "symbol_category",
     "target_source_mode",
     "net_lots",
     "long_lots",
@@ -105,6 +118,9 @@ def resolve_monitor_targets(
     date_range_override: dict[str, str] | None = None,
     runtime_include_logins: list[dict[str, Any]] | None = None,
     runtime_overview_source: str | None = None,
+    runtime_target_source_page: str | None = None,
+    runtime_overview_symbol_category: str | None = None,
+    runtime_overview_symbols: list[str] | None = None,
     runtime_target_limit: int | None = None,
     runtime_target_offset: int | None = None,
 ) -> TargetResolution:
@@ -115,6 +131,11 @@ def resolve_monitor_targets(
 
     sources = config.get("sources") or []
     enabled_sources = [source for source in sources if source.get("enabled", True)]
+    selected_source_page = runtime_target_source_page or "watch-list"
+    enabled_sources = [
+        source for source in enabled_sources
+        if _source_matches_runtime_page(source, selected_source_page)
+    ]
     defaults = config.get("defaults") or {}
     target_key = config.get("target_key") or []
 
@@ -126,13 +147,20 @@ def resolve_monitor_targets(
             raw_targets = source.get("targets") or []
             source_mode = "configured_targets"
         elif source_type == "safurisk_client_financials_api":
+            source = _with_runtime_overview_source(source, runtime_overview_source)
+            source = _with_runtime_target_limit(source, runtime_target_limit)
+            source = _with_runtime_target_offset(source, runtime_target_offset)
             raw_targets, source_mode = _resolve_safurisk_client_financials_targets(
                 source=source,
                 warnings=warnings,
             )
         elif source_type == "safurisk_overview_api":
+            source = _with_runtime_target_source_page(source, selected_source_page)
+            source = _with_runtime_trade_report_date_range(source, date_range_override)
             source = _with_runtime_include_logins(source, runtime_include_logins)
             source = _with_runtime_overview_source(source, runtime_overview_source)
+            source = _with_runtime_overview_symbol_category(source, runtime_overview_symbol_category)
+            source = _with_runtime_overview_symbols(source, runtime_overview_symbols)
             source = _with_runtime_target_limit(source, runtime_target_limit)
             source = _with_runtime_target_offset(source, runtime_target_offset)
             raw_targets, source_mode = _resolve_safurisk_overview_targets(
@@ -145,6 +173,7 @@ def resolve_monitor_targets(
             )
             continue
 
+        source_id = str(source.get("id") or source_id)
         source_limit = _positive_int(source.get("target_limit") or source.get("limit"))
         if source_limit is not None and source_type != "safurisk_overview_api":
             raw_targets = raw_targets[:source_limit]
@@ -225,6 +254,108 @@ def _with_runtime_overview_source(source: dict[str, Any], runtime_overview_sourc
     merged = dict(source)
     merged["overview_source_filter"] = runtime_overview_source
     return merged
+
+
+def _with_runtime_overview_symbols(source: dict[str, Any], runtime_overview_symbols: list[str] | None) -> dict[str, Any]:
+    symbols = _overview_symbol_filters({"overview_symbol_filters": runtime_overview_symbols or []})
+    if not symbols:
+        return source
+    merged = dict(source)
+    merged["overview_symbol_filters"] = symbols
+    merged["overview_symbol_filter_category"] = "custom"
+    merged["dedupe_symbol_targets_by_symbol"] = True
+    return merged
+
+
+def _with_runtime_overview_symbol_category(source: dict[str, Any], runtime_category: str | None) -> dict[str, Any]:
+    category = normalize_time_decay_symbol_category(runtime_category)
+    if not category or category == CATEGORY_NONE:
+        return source
+    symbols = time_decay_symbols_for_category(category)
+    if not symbols:
+        return source
+    merged = dict(source)
+    merged["overview_symbol_filters"] = symbols
+    merged["overview_symbol_filter_category"] = category
+    merged["dedupe_symbol_targets_by_symbol"] = True
+    safurisk_config = dict(merged.get("safurisk") or {})
+    safurisk_config["validate_symbols"] = False
+    merged["safurisk"] = safurisk_config
+    return merged
+
+
+def _with_runtime_target_source_page(source: dict[str, Any], runtime_target_source_page: str) -> dict[str, Any]:
+    if runtime_target_source_page not in {"overview", "trade-reports"}:
+        return source
+    merged = dict(source)
+    if runtime_target_source_page == "trade-reports":
+        merged.update(
+            {
+                "id": "safurisk_trade_reports_symbol_top_n",
+                "description": "从 Safurisk Trade Reports 页面按 Symbol 查询 login/source 明细，再按现有 Time Decay 逻辑执行对比。",
+                "page_url": "https://safurisk.com/reports/trade-reports",
+                "endpoint_path": "/api/reports/trade-reports/list",
+                "export_enabled": False,
+                "resolver_mode": "live_trade_reports_symbol_filter",
+                "request_params": {"page": 1},
+                "page_size_param": "pageSize",
+                "source_param": "source",
+                "source_request_values": {"MT4Live": 41, "MT5Live": 51},
+                "preserve_order": True,
+                "sort_field": "closeTime",
+                "account_group": "trade_reports_symbol_filter",
+            }
+        )
+    else:
+        merged.update(
+            {
+                "id": "safurisk_overview_symbol_top_n",
+                "description": "从 Safurisk Overview 页面按 Symbol Filters 查询 login/source 明细，再按现有 Time Decay 逻辑执行对比。",
+                "page_url": "https://safurisk.com/",
+                "endpoint_path": "/api/home/overview",
+                "export_endpoint_path": "/api/home/overview/export",
+                "resolver_mode": "live_overview_net_lots_desc",
+                "request_params": {"page": 1, "groupBy": ["login", "group", "name"]},
+                "page_size_param": "pageSize",
+                "source_param": "source",
+                "source_request_values": {"MT4Live": 41, "MT5Live": 51},
+                "preserve_order": False,
+                "sort_field": "netLots",
+                "account_group": "overview_symbol_filter",
+            }
+        )
+    return merged
+
+
+def _with_runtime_trade_report_date_range(source: dict[str, Any], date_range_override: dict[str, str] | None) -> dict[str, Any]:
+    if "/api/reports/trade-reports/list" not in str(source.get("endpoint_path") or ""):
+        return source
+    if not date_range_override:
+        return source
+    start_date = str(date_range_override.get("start_date") or "").strip()
+    end_date = str(date_range_override.get("end_date") or "").strip()
+    if not start_date or not end_date:
+        return source
+    merged = dict(source)
+    request_params = dict(source.get("request_params") or {})
+    request_params["closeTimeStart"] = f"{start_date} 00:00:00"
+    request_params["closeTimeEnd"] = f"{end_date} 23:59:59"
+    merged["request_params"] = request_params
+    return merged
+
+
+def _source_matches_runtime_page(source: dict[str, Any], runtime_target_source_page: str) -> bool:
+    source_id = str(source.get("id") or "").lower()
+    page_url = str(source.get("page_url") or "").rstrip("/").lower()
+    if runtime_target_source_page == "overview":
+        return source.get("type") == "safurisk_overview_api"
+    if runtime_target_source_page == "trade-reports":
+        return source.get("type") == "safurisk_overview_api"
+    if runtime_target_source_page == "watch-list":
+        return "watchlist" in source_id or page_url.endswith("/watch-list")
+    if runtime_target_source_page == "client-financials":
+        return "client_financials" in source_id or "client-financials" in page_url
+    return False
 
 
 def _with_runtime_target_limit(source: dict[str, Any], runtime_target_limit: int | None) -> dict[str, Any]:
@@ -335,7 +466,10 @@ def _expand_safurisk_time_decay_symbols(
             continue
 
         if not symbol_rows:
-            expanded.extend(group)
+            if _requires_symbol_expansion(base_target):
+                expanded.append(_target_for_missing_symbols(base_target))
+            else:
+                expanded.extend(group)
             continue
 
         existing_by_symbol = {
@@ -354,7 +488,10 @@ def _expand_safurisk_time_decay_symbols(
             resolved_symbol_rows.append((symbol, _symbol_close_count(item)))
 
         if not resolved_symbol_rows:
-            expanded.extend(group)
+            if _requires_symbol_expansion(base_target):
+                expanded.append(_target_for_missing_symbols(base_target))
+            else:
+                expanded.extend(group)
             continue
 
         total = len(resolved_symbol_rows)
@@ -367,7 +504,7 @@ def _expand_safurisk_time_decay_symbols(
 
 def _should_expand_safurisk_symbols(target: dict[str, Any]) -> bool:
     source = target.get("target_source") or {}
-    if source.get("type") != "safurisk_overview_api":
+    if source.get("type") not in {"safurisk_overview_api", "safurisk_client_financials_api"}:
         return False
     if not target.get("login") or not target.get("safurisk_mt"):
         return False
@@ -441,6 +578,30 @@ def _target_for_expanded_symbol(
     return target
 
 
+def _target_for_missing_symbols(base_target: dict[str, Any]) -> dict[str, Any]:
+    target = deepcopy(base_target)
+    login = target.get("login")
+    safurisk_mt = target.get("safurisk_mt")
+    riskhub_server_id = target.get("riskhub_server_id")
+    target["target_id"] = f"time_decay_{login}_{safurisk_mt}_{riskhub_server_id}_{NO_TRADE_SYMBOL_PLACEHOLDER}"
+    target["symbol"] = NO_TRADE_SYMBOL_PLACEHOLDER
+    target["skip_time_decay"] = True
+    target["skip_reason"] = NO_TRADE_SYMBOL_SKIP_REASON
+    target["overview_symbol_missing"] = True
+    target["symbol_rank"] = 1
+    target["symbol_total"] = 0
+
+    dimensions = dict(target.get("dimensions") or {})
+    dimensions["symbol"] = NO_TRADE_SYMBOL_PLACEHOLDER
+    dimensions["overview_symbol_missing"] = True
+    dimensions["skip_reason"] = NO_TRADE_SYMBOL_SKIP_REASON
+    dimensions["symbol_rank"] = 1
+    dimensions["symbol_total"] = 0
+    dimensions["symbol_source"] = "safurisk_time_decay_symbols"
+    target["dimensions"] = target_dimensions({**target, "dimensions": dimensions})
+    return target
+
+
 def _expand_time_decay_positions(targets: list[dict[str, Any]]) -> list[dict[str, Any]]:
     expanded: list[dict[str, Any]] = []
     for target in targets:
@@ -457,8 +618,12 @@ def _expand_time_decay_positions(targets: list[dict[str, Any]]) -> list[dict[str
 
 def _should_expand_time_decay_positions(target: dict[str, Any]) -> bool:
     if target.get("skip_time_decay"):
-        return False
+        return {"login", "symbol", "safurisk_mt", "riskhub_server_id"}.issubset(target)
     return {"login", "symbol", "safurisk_mt", "riskhub_server_id"}.issubset(target)
+
+
+def _requires_symbol_expansion(target: dict[str, Any]) -> bool:
+    return bool(target.get("requires_symbol_expansion") or (target.get("dimensions") or {}).get("requires_symbol_expansion"))
 
 
 def _target_for_position_mode(base_target: dict[str, Any], mode: dict[str, Any]) -> dict[str, Any]:
@@ -551,23 +716,29 @@ def _resolve_safurisk_overview_targets(
 ) -> tuple[list[dict[str, Any]], str]:
     source_id = str(source.get("id") or "safurisk_overview_api")
     mode = str(source.get("resolver_mode") or "live_overview_net_lots_desc")
+    source_label = _safurisk_target_source_label(source)
     try:
         rows = _fetch_safurisk_overview_rows(source)
     except Exception as exc:
-        warnings.append(f"target source {source_id} failed to load Safurisk Overview rows: {exc}")
+        warnings.append(f"target source {source_id} failed to load {source_label} rows: {exc}")
         return [], "live_overview_error"
 
     if not rows:
-        warnings.append(f"target source {source_id} returned no Safurisk Overview rows")
+        warnings.append(f"target source {source_id} returned no {source_label} rows")
         return [], "live_overview_empty"
 
     overview_source_filter = _overview_source_filter(source)
     if overview_source_filter:
         rows = [row for row in rows if _overview_source_matches(row.get("source"), overview_source_filter)]
         if not rows:
-            warnings.append(f"target source {source_id} returned no Safurisk Overview rows for source={overview_source_filter}")
+            warnings.append(f"target source {source_id} returned no {source_label} rows for source={overview_source_filter}")
             return [], "live_overview_empty"
 
+    overview_symbol_filters = _overview_symbol_filters(source)
+    symbol_target_mode = bool(
+        (source.get("dedupe_symbol_targets_by_symbol") or source.get("dedupe_symbol_targets_by_login"))
+        and overview_symbol_filters
+    )
     rows = [dict(row, __row_index=index) for index, row in enumerate(rows)]
     preserve_order = bool(source.get("preserve_order"))
     sort_field = str(source.get("sort_field") or "netLots")
@@ -577,18 +748,32 @@ def _resolve_safurisk_overview_targets(
 
     selected_logins: list[str] = []
     selected_login_set: set[str] = set()
-    skipped_logins = 0
-    for row in sorted_rows:
-        if target_limit is not None and len(selected_logins) >= target_limit:
-            break
-        login = _string_value(_first_present(row, ["login", "account_login", "mt_login"]))
-        if not login or login in selected_login_set:
-            continue
-        if skipped_logins < target_offset:
-            skipped_logins += 1
-            continue
-        selected_logins.append(login)
-        selected_login_set.add(login)
+    rows_for_selected_logins: list[dict[str, Any]]
+    if symbol_target_mode:
+        rows_for_selected_logins = _select_symbol_filter_target_rows(
+            sorted_rows,
+            target_limit=target_limit,
+            target_offset=target_offset,
+            balance_categories=source.get("overview_symbol_filter_category") == CATEGORY_ALL,
+        )
+        selected_logins = [
+            _string_value(_first_present(row, ["login", "account_login", "mt_login"]))
+            for row in rows_for_selected_logins
+        ]
+        selected_login_set = {login for login in selected_logins if login}
+    else:
+        skipped_logins = 0
+        for row in sorted_rows:
+            if target_limit is not None and len(selected_logins) >= target_limit:
+                break
+            login = _string_value(_first_present(row, ["login", "account_login", "mt_login"]))
+            if not login or login in selected_login_set:
+                continue
+            if skipped_logins < target_offset:
+                skipped_logins += 1
+                continue
+            selected_logins.append(login)
+            selected_login_set.add(login)
 
     included_login_specs = _included_overview_login_specs(source)
     extra_included_login_set: set[str] = set()
@@ -600,17 +785,23 @@ def _resolve_safurisk_overview_targets(
         extra_included_login_set.add(login)
 
     login_rank = {login: index + 1 for index, login in enumerate(selected_logins)}
-    rows_for_selected_logins: list[dict[str, Any]] = []
     found_logins: set[str] = set()
-    for row in sorted_rows:
-        login = _string_value(_first_present(row, ["login", "account_login", "mt_login"]))
-        if login not in selected_login_set:
-            continue
-        found_logins.add(login)
-        row_copy = dict(row)
-        if login in extra_included_login_set:
-            _apply_included_overview_login_spec(row_copy, included_login_specs.get(login) or {})
-        rows_for_selected_logins.append(row_copy)
+    if not symbol_target_mode:
+        rows_for_selected_logins = []
+        for row in sorted_rows:
+            login = _string_value(_first_present(row, ["login", "account_login", "mt_login"]))
+            if login not in selected_login_set:
+                continue
+            found_logins.add(login)
+            row_copy = dict(row)
+            if login in extra_included_login_set:
+                _apply_included_overview_login_spec(row_copy, included_login_specs.get(login) or {})
+            rows_for_selected_logins.append(row_copy)
+    else:
+        found_logins = {
+            _string_value(_first_present(row, ["login", "account_login", "mt_login"]))
+            for row in rows_for_selected_logins
+        }
     for login in selected_logins:
         if login in found_logins or login not in included_login_specs:
             continue
@@ -624,7 +815,9 @@ def _resolve_safurisk_overview_targets(
         }
         _apply_included_overview_login_spec(synthetic_row, spec)
         rows_for_selected_logins.append(synthetic_row)
-    if preserve_order:
+    if symbol_target_mode:
+        pass
+    elif preserve_order:
         rows_for_selected_logins.sort(
             key=lambda row: (
                 login_rank.get(_string_value(_first_present(row, ["login", "account_login", "mt_login"])), 0),
@@ -641,16 +834,31 @@ def _resolve_safurisk_overview_targets(
         )
 
     seen_login_symbols: set[tuple[str, str]] = set()
+    seen_symbol_targets: set[str] = set()
     targets: list[dict[str, Any]] = []
     for row in rows_for_selected_logins:
         login = _string_value(_first_present(row, ["login", "account_login", "mt_login"]))
+        symbol = _first_string_value(row, ["symbol", "coreSym", "core_sym"])
+        symbol_key = _canonical_symbol_filter_value(symbol) if symbol else NO_TRADE_SYMBOL_PLACEHOLDER
+        if symbol_target_mode:
+            if symbol_key in seen_symbol_targets:
+                continue
+            seen_symbol_targets.add(symbol_key)
+        if row.get("__symbol_missing"):
+            targets.append(
+                _missing_symbol_filter_target(
+                    row=row,
+                    source=source,
+                    index=len(targets),
+                    position_modes=_position_modes_from_value(row.get("__position_modes")),
+                )
+            )
+            continue
         safurisk_mt = _positive_int(_first_present(row, ["mt", "mtServer", "safurisk_mt", "server_id"])) or _positive_int(
             source.get("safurisk_mt")
         )
         riskhub_server_id = _riskhub_server_id_for_mt(source, safurisk_mt) or _riskhub_server_id_for_login(source, login)
-        symbol = _first_string_value(row, ["symbol", "coreSym", "core_sym"])
-        symbol_key = symbol.upper() if symbol else NO_TRADE_SYMBOL_PLACEHOLDER
-        if (login, symbol_key) in seen_login_symbols:
+        if not symbol_target_mode and (login, symbol_key) in seen_login_symbols:
             continue
         seen_login_symbols.add((login, symbol_key))
         skip_time_decay = not symbol
@@ -666,6 +874,8 @@ def _resolve_safurisk_overview_targets(
         short_lots = _number_value(row.get("shortLots"))
         skip_reason = NO_TRADE_SYMBOL_SKIP_REASON if skip_time_decay else None
         position_modes = _position_modes_from_value(row.get("__position_modes"))
+        symbol_category = _overview_symbol_category_for_row(row, symbol)
+        safurisk_config = dict(source.get("safurisk") or {})
         targets.append(
             _with_overview_source(
                 {
@@ -674,12 +884,15 @@ def _resolve_safurisk_overview_targets(
                     "safurisk_mt": safurisk_mt,
                     "riskhub_server_id": riskhub_server_id,
                     "symbol": resolved_symbol,
+                    "source": row.get("source"),
                     "skip_time_decay": skip_time_decay,
                     "skip_reason": skip_reason,
                     "overview_symbol_missing": skip_time_decay,
+                    "symbol_category": symbol_category,
                     "net_lots": net_lots,
                     "long_lots": long_lots,
                     "short_lots": short_lots,
+                    **({"safurisk": safurisk_config} if safurisk_config else {}),
                     **({"position_modes": position_modes} if position_modes else {}),
                     "source_rank": login_rank.get(login),
                     "symbol_rank": sum(1 for item in targets if item.get("login") == login) + 1,
@@ -702,6 +915,8 @@ def _resolve_safurisk_overview_targets(
                             "group",
                             "coreGroup",
                             "country",
+                            "__symbol_filter",
+                            "__symbol_category",
                         ]
                         if key in row
                     },
@@ -710,11 +925,14 @@ def _resolve_safurisk_overview_targets(
                         "long_lots": long_lots,
                         "short_lots": short_lots,
                         "overview_symbol": symbol or None,
+                        "overview_source": row.get("source"),
                         "skip_reason": skip_reason,
                         "overview_symbol_missing": skip_time_decay or None,
+                        "symbol_category": symbol_category,
                         "source_rank": login_rank.get(login),
                         "symbol_rank": sum(1 for item in targets if item.get("login") == login) + 1,
                         "overview_source_filter": overview_source_filter,
+                        "overview_symbol_filter": row.get("__symbol_filter"),
                     },
                 },
                 source=source,
@@ -723,9 +941,100 @@ def _resolve_safurisk_overview_targets(
         )
 
     if not targets:
-        warnings.append(f"target source {source_id} had Overview rows but no rows could be mapped to targets")
+        warnings.append(f"target source {source_id} had {source_label} rows but no rows could be mapped to targets")
         return [], "live_overview_unmapped"
     return targets, mode
+
+
+def _missing_symbol_filter_target(
+    *,
+    row: dict[str, Any],
+    source: dict[str, Any],
+    index: int,
+    position_modes: list[str],
+) -> dict[str, Any]:
+    symbol = _first_string_value(row, ["symbol", "coreSym", "core_sym"]) or str(row.get("__symbol_filter") or NO_TRADE_SYMBOL_PLACEHOLDER)
+    symbol_category = _overview_symbol_category_for_row(row, symbol)
+    skip_reason = str(row.get("__skip_reason") or f"Trade Reports未找到 {symbol} 可用login")
+    target = {
+        "target_id": f"time_decay_missing_{_canonical_symbol_filter_value(symbol)}",
+        "login": "-",
+        "safurisk_mt": 0,
+        "riskhub_server_id": 0,
+        "symbol": symbol,
+        "source": row.get("source") or "trade_reports",
+        "skip_time_decay": True,
+        "skip_reason": skip_reason,
+        "overview_symbol_missing": True,
+        "symbol_category": symbol_category,
+        "symbol_rank": index + 1,
+        "symbol_total": 0,
+        **({"position_modes": position_modes} if position_modes else {}),
+        "overview_row": {
+            "symbol": symbol,
+            "__symbol_filter": row.get("__symbol_filter"),
+            "__symbol_category": row.get("__symbol_category"),
+            "__symbol_missing": True,
+        },
+        "dimensions": {
+            "symbol": symbol,
+            "overview_symbol": symbol,
+            "overview_symbol_filter": row.get("__symbol_filter"),
+            "overview_symbol_missing": True,
+            "symbol_category": symbol_category,
+            "skip_reason": skip_reason,
+            "symbol_source": "trade_reports_symbol_filter",
+        },
+    }
+    return _with_overview_source(target, source=source, index=index)
+
+
+def _category_balanced_overview_rows(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    selected: list[dict[str, Any]] = []
+    used_row_ids: set[int] = set()
+    used_logins: set[str] = set()
+    for category in TIME_DECAY_SYMBOL_CATEGORIES:
+        for index, row in enumerate(rows):
+            if index in used_row_ids:
+                continue
+            login = _string_value(_first_present(row, ["login", "account_login", "mt_login"]))
+            if not login or login in used_logins:
+                continue
+            symbol = _first_string_value(row, ["symbol", "coreSym", "core_sym"])
+            if _overview_symbol_category_for_row(row, symbol) != category:
+                continue
+            selected.append(row)
+            used_row_ids.add(index)
+            used_logins.add(login)
+            break
+    selected.extend(row for index, row in enumerate(rows) if index not in used_row_ids)
+    return selected
+
+
+def _select_symbol_filter_target_rows(
+    rows: list[dict[str, Any]],
+    *,
+    target_limit: int | None,
+    target_offset: int,
+    balance_categories: bool,
+) -> list[dict[str, Any]]:
+    ordered_rows = _category_balanced_overview_rows(rows) if balance_categories else rows
+    selected: list[dict[str, Any]] = []
+    seen_symbols: set[str] = set()
+    skipped_symbols = 0
+    for row in ordered_rows:
+        symbol = _first_string_value(row, ["symbol", "coreSym", "core_sym"])
+        symbol_key = _canonical_symbol_filter_value(symbol)
+        if not symbol_key or symbol_key in seen_symbols:
+            continue
+        seen_symbols.add(symbol_key)
+        if skipped_symbols < target_offset:
+            skipped_symbols += 1
+            continue
+        selected.append(dict(row))
+        if target_limit is not None and len(selected) >= target_limit:
+            break
+    return selected
 
 
 def _fetch_safurisk_overview_rows(source: dict[str, Any]) -> list[dict[str, Any]]:
@@ -738,9 +1047,23 @@ def _fetch_safurisk_overview_rows(source: dict[str, Any]) -> list[dict[str, Any]
         base_params["groupBy"] = source.get("group_by")
     target_limit = _positive_int(source.get("target_limit") or source.get("limit"))
     target_offset = _non_negative_int(source.get("target_offset") or source.get("offset")) or 0
+    overview_symbol_filters = _overview_symbol_filters(source)
     page_size_param = str(source.get("page_size_param") or "")
     if target_limit is not None and page_size_param:
-        base_params[page_size_param] = target_limit + target_offset
+        if overview_symbol_filters:
+            symbol_page_size = _positive_int(source.get("symbol_fetch_page_size")) or min(max(target_limit + target_offset, 10), 50)
+            base_params[page_size_param] = symbol_page_size
+        else:
+            base_params[page_size_param] = target_limit + target_offset
+    if overview_symbol_filters:
+        return _fetch_safurisk_overview_rows_for_symbols(
+            client=client,
+            source=source,
+            base_params=base_params,
+            symbols=overview_symbol_filters,
+            target_limit=target_limit,
+            target_offset=target_offset,
+        )
     overview_source_filter = _overview_source_filter(source)
     if overview_source_filter:
         source_param = str(source.get("source_param") or "source")
@@ -753,15 +1076,106 @@ def _fetch_safurisk_overview_rows(source: dict[str, Any]) -> list[dict[str, Any]
     return _fetch_safurisk_overview_rows_with_params(client, source, base_params)
 
 
+def _fetch_safurisk_overview_rows_for_symbols(
+    *,
+    client: _SafuriskSyncClient,
+    source: dict[str, Any],
+    base_params: dict[str, Any],
+    symbols: list[str],
+    target_limit: int | None,
+    target_offset: int,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    failures: list[str] = []
+    seen_rows: set[tuple[str, str, str, str, str]] = set()
+    for symbol in symbols:
+        symbol_rows: list[dict[str, Any]] = []
+        symbol_errors: list[str] = []
+        for params in _overview_symbol_param_variants(source, base_params, symbol):
+            try:
+                fetched_rows = _fetch_safurisk_overview_rows_with_params(client, source, params)
+            except Exception as exc:
+                symbol_errors.append(str(exc))
+                continue
+            matched_rows = [
+                row for row in fetched_rows
+                if _overview_row_matches_symbol_filter(row, symbol)
+            ]
+            if matched_rows:
+                symbol_rows = matched_rows
+                break
+            symbol_errors.append(f"{symbol} returned rows but none matched Symbol filter")
+        if not symbol_rows:
+            failures.append(f"{symbol}: {'; '.join(symbol_errors[-2:]) if symbol_errors else 'no rows'}")
+            rows.append(_missing_symbol_filter_row(source, symbol))
+            continue
+        for row in symbol_rows:
+            row_copy = dict(row)
+            row_copy["__symbol_filter"] = symbol
+            row_copy["__symbol_category"] = _overview_symbol_category_for_filter(source, symbol)
+            dedupe_key = (
+                _string_value(_first_present(row_copy, ["login", "account_login", "mt_login"])),
+                _first_string_value(row_copy, ["symbol", "coreSym", "core_sym"]).upper(),
+                _string_value(_first_present(row_copy, ["mt", "mtServer", "safurisk_mt", "server_id"])),
+                _string_value(row_copy.get("source")),
+                symbol.upper(),
+            )
+            if dedupe_key in seen_rows:
+                continue
+            seen_rows.add(dedupe_key)
+            rows.append(row_copy)
+    if rows:
+        return rows
+    detail = "；".join(failures[:8])
+    if len(failures) > 8:
+        detail = f"{detail}；另有 {len(failures) - 8} 个 Symbol 无数据"
+    raise ValueError(f"all Symbol filters returned no {_safurisk_target_source_label(source)} rows: {detail}")
+
+
+def _safurisk_target_source_label(source: dict[str, Any]) -> str:
+    endpoint_path = str(source.get("endpoint_path") or "")
+    if "trade-reports" in endpoint_path:
+        return "Safurisk Trade Reports"
+    return "Safurisk Overview"
+
+
+def _missing_symbol_filter_row(source: dict[str, Any], symbol: str) -> dict[str, Any]:
+    return {
+        "symbol": symbol,
+        "__symbol_filter": symbol,
+        "__symbol_category": _overview_symbol_category_for_filter(source, symbol),
+        "__symbol_missing": True,
+        "__skip_reason": f"Trade Reports未找到 {symbol} 可用login",
+    }
+
+
+def _overview_symbol_param_variants(
+    source: dict[str, Any],
+    base_params: dict[str, Any],
+    symbol: str,
+) -> list[dict[str, Any]]:
+    overview_source_filter = _overview_source_filter(source)
+    param_candidates = _overview_symbol_param_candidates(source)
+    variants: list[dict[str, Any]] = []
+    for symbol_param in param_candidates:
+        params = {**base_params, symbol_param: symbol}
+        if overview_source_filter:
+            source_param = str(source.get("source_param") or "source")
+            variants.append({**params, source_param: _overview_source_request_value(source, overview_source_filter)})
+        variants.append(params)
+    return variants
+
+
 def _fetch_safurisk_overview_rows_with_params(
     client: _SafuriskSyncClient,
     source: dict[str, Any],
     params: dict[str, Any],
 ) -> list[dict[str, Any]]:
     json_errors: list[str] = []
+    source_label = _safurisk_target_source_label(source)
     try:
         payload = client.get_json(str(source.get("endpoint_path") or "/api/home/overview"), params=params)
-        _raise_for_safurisk_business_error(payload, "Safurisk Overview API")
+        _raise_for_safurisk_business_error(payload, f"{source_label} API")
         rows = _extract_rows(payload)
         if rows:
             return rows
@@ -780,6 +1194,68 @@ def _fetch_safurisk_overview_rows_with_params(
             export_errors.append(str(exc))
 
     raise ValueError(f"json failed: {'; '.join(json_errors)}; export failed: {'; '.join(export_errors)}")
+
+
+def _overview_symbol_filters(source: dict[str, Any]) -> list[str]:
+    values = source.get("overview_symbol_filters") or source.get("symbol_filters") or []
+    if isinstance(values, str):
+        values = re.split(r"[\s,;，；]+", values)
+    if not isinstance(values, list):
+        return []
+    symbols: list[str] = []
+    seen: set[str] = set()
+    for item in values:
+        symbol = str(item or "").strip()
+        if not symbol:
+            continue
+        key = _canonical_symbol_filter_value(symbol)
+        if key in seen:
+            continue
+        seen.add(key)
+        symbols.append(symbol)
+    return symbols
+
+
+def _overview_symbol_param_candidates(source: dict[str, Any]) -> list[str]:
+    configured = source.get("symbol_param") or source.get("symbol_filter_param")
+    candidates = [configured, "symbol", "coreSym", "symbols"]
+    result: list[str] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        value = str(candidate or "").strip()
+        if not value or value in seen:
+            continue
+        seen.add(value)
+        result.append(value)
+    return result
+
+
+def _overview_row_matches_symbol_filter(row: dict[str, Any], symbol: str) -> bool:
+    expected = _canonical_symbol_filter_value(symbol)
+    for key in ("symbol", "coreSym", "core_sym", "name", "product"):
+        actual = _canonical_symbol_filter_value(row.get(key))
+        if actual and actual == expected:
+            return True
+    return False
+
+
+def _overview_symbol_category_for_row(row: dict[str, Any], symbol: str | None) -> str | None:
+    explicit = str(row.get("__symbol_category") or "").strip()
+    if explicit:
+        return explicit
+    filtered = str(row.get("__symbol_filter") or "").strip()
+    return time_decay_symbol_category(filtered or symbol)
+
+
+def _overview_symbol_category_for_filter(source: dict[str, Any], symbol: str) -> str | None:
+    configured_category = str(source.get("overview_symbol_filter_category") or "").strip()
+    if configured_category and configured_category not in {"custom", CATEGORY_ALL}:
+        return configured_category
+    return time_decay_symbol_category(symbol)
+
+
+def _canonical_symbol_filter_value(value: Any) -> str:
+    return re.sub(r"\s+", "", str(value or "").strip()).upper()
 
 
 def _overview_source_filter(source: dict[str, Any]) -> str | None:
@@ -809,6 +1285,15 @@ def _canonical_overview_source(value: Any) -> str | None:
 
 def _overview_source_matches(row_source: Any, expected_source: str) -> bool:
     return _canonical_overview_source(row_source) == expected_source
+
+
+def _safurisk_mt_for_source_label(source_label: Any) -> int | None:
+    canonical = _canonical_overview_source(source_label)
+    if canonical == "MT4Live":
+        return 41
+    if canonical == "MT5Live":
+        return 51
+    return _positive_int(source_label)
 
 
 def _fetch_safurisk_overview_export_rows(
@@ -865,6 +1350,65 @@ def _resolve_safurisk_client_financials_targets(
     warnings: list[str],
 ) -> tuple[list[dict[str, Any]], str]:
     source_id = str(source.get("id") or "safurisk_client_financials_api")
+    mode = str(source.get("resolver_mode") or "live_client_financials_login_source")
+    try:
+        rows = _fetch_safurisk_client_financials_rows(source)
+    except Exception as exc:
+        warnings.append(f"target source {source_id} failed to load Safurisk Client Financials rows: {exc}")
+        rows = []
+
+    if rows:
+        targets: list[dict[str, Any]] = []
+        for index, row in enumerate(rows):
+            login = _string_value(_first_present(row, ["login", "account_login", "mt_login"]))
+            source_label = _canonical_overview_source(_first_present(row, ["source", "mtSource", "mt_source"])) or _first_string_value(
+                row, ["source", "mtSource", "mt_source"]
+            )
+            if not login or not source_label:
+                continue
+            safurisk_mt = (
+                _positive_int(_first_present(row, ["mt", "mtServer", "safurisk_mt", "server_id"]))
+                or _safurisk_mt_for_source_label(source_label)
+                or _positive_int(source.get("safurisk_mt"))
+            )
+            riskhub_server_id = _riskhub_server_id_for_mt(source, safurisk_mt) or _riskhub_server_id_for_login(source, login)
+            if safurisk_mt is None or riskhub_server_id is None:
+                warnings.append(
+                    f"target source {source_id} skipped login={login}: missing Safurisk/RiskHub server mapping"
+                )
+                continue
+            source_rank = index + 1
+            targets.append(
+                _with_client_financials_source(
+                    {
+                        "target_id": f"time_decay_{login}_{safurisk_mt}_{riskhub_server_id}_{source_label}",
+                        "login": login,
+                        "safurisk_mt": safurisk_mt,
+                        "riskhub_server_id": riskhub_server_id,
+                        "symbol": str(source.get("default_symbol") or "GBPUSD"),
+                        "requires_symbol_expansion": True,
+                        "source": source_label,
+                        "source_rank": source_rank,
+                        "overview_row": {
+                            key: row.get(key)
+                            for key in ["login", "source", "mt", "mtServer", "name", "group", "book"]
+                            if key in row
+                        },
+                        "dimensions": {
+                            "overview_source": source_label,
+                            "source": source_label,
+                            "source_rank": source_rank,
+                            "requires_symbol_expansion": True,
+                        },
+                    },
+                    source=source,
+                    index=index,
+                )
+            )
+        if targets:
+            return targets, mode
+        warnings.append(f"target source {source_id} returned rows but no rows had both login and source")
+
     raw_targets = list(source.get("targets") or [])
     if raw_targets:
         return [_with_client_financials_source(target, source, index) for index, target in enumerate(raw_targets)], str(
@@ -886,6 +1430,319 @@ def _resolve_safurisk_client_financials_targets(
         f"target source {source_id} has no resolved Client Financials rows; configure targets/bootstrap_logins or enable live discovery"
     )
     return [], "unresolved"
+
+
+def _fetch_safurisk_client_financials_rows(source: dict[str, Any]) -> list[dict[str, Any]]:
+    target_limit = _positive_int(source.get("target_limit") or source.get("limit"))
+    target_offset = _non_negative_int(source.get("target_offset") or source.get("offset")) or 0
+    overview_source_filter = _overview_source_filter(source)
+
+    rows = _fetch_safurisk_client_financials_rows_with_playwright(source)
+    if overview_source_filter:
+        rows = [row for row in rows if _overview_source_matches(row.get("source"), overview_source_filter)]
+    if target_offset:
+        rows = rows[target_offset:]
+    if target_limit is not None:
+        rows = rows[:target_limit]
+    return rows
+
+
+def _fetch_safurisk_client_financials_rows_with_playwright(source: dict[str, Any]) -> list[dict[str, Any]]:
+    try:
+        import asyncio
+
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return _fetch_safurisk_client_financials_rows_with_playwright_sync(source)
+
+    future = _PLAYWRIGHT_THREAD_POOL.submit(
+        _fetch_safurisk_client_financials_rows_with_playwright_sync,
+        deepcopy(source),
+    )
+    return future.result()
+
+
+def _fetch_safurisk_client_financials_rows_with_playwright_sync(source: dict[str, Any]) -> list[dict[str, Any]]:
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        raise RuntimeError("backend missing playwright dependency; rebuild backend image first") from exc
+
+    page_url = str(source.get("page_url") or f"{settings.safurisk_base_url}/dashboard/client-financials")
+    if page_url.startswith("/"):
+        page_url = f"{settings.safurisk_base_url.rstrip('/')}{page_url}"
+
+    download_dir = Path(settings.artifact_dir) / "target-sources"
+    download_dir.mkdir(parents=True, exist_ok=True)
+    overview_source_filter = _overview_source_filter(source)
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        context_kwargs: dict[str, Any] = {
+            "accept_downloads": True,
+            "viewport": {"width": 1440, "height": 900},
+        }
+        storage_path = Path(settings.safurisk_storage_state_path)
+        if storage_path.exists():
+            context_kwargs["storage_state"] = str(storage_path)
+        context = browser.new_context(**context_kwargs)
+        page = context.new_page()
+        page.set_default_timeout(30_000)
+        try:
+            page.goto(page_url, wait_until="networkidle", timeout=60_000)
+            page.wait_for_timeout(2500)
+            if "/login" in page.url:
+                raise RuntimeError("Safurisk 登录态无效或已过期，请重新登录 Safu 并刷新 .auth/")
+
+            _ensure_client_financials_login_source_dimensions(page, strict=False)
+            if overview_source_filter:
+                _apply_client_financials_source_filter(page, overview_source_filter)
+
+            download = _trigger_client_financials_export_download(page)
+            suffix = Path(download.suggested_filename or "").suffix or ".xlsx"
+            export_path = download_dir / f"client_financials_{datetime.now(BUSINESS_DATE_TZ).strftime('%Y%m%d_%H%M%S')}{suffix}"
+            download.save_as(export_path)
+            rows = _parse_client_financials_export_file(export_path)
+        finally:
+            context.close()
+            browser.close()
+
+    if not rows:
+        raise RuntimeError("Client Financials 导出文件中没有读取到数据")
+
+    usable_rows = []
+    for row in rows:
+        login = _string_value(_first_present(row, ["login", "account_login", "mt_login"]))
+        source_label = _canonical_overview_source(_first_present(row, ["source", "mtSource", "mt_source"])) or _first_string_value(
+            row, ["source", "mtSource", "mt_source"]
+        )
+        if not login or not source_label:
+            continue
+        usable_rows.append({**row, "login": login, "source": source_label})
+    if not usable_rows:
+        raise RuntimeError("Client Financials 导出文件缺少 login/source 字段，请确认页面维度包含 Login 和 Source")
+    return usable_rows
+
+
+def _ensure_client_financials_login_source_dimensions(page: Any, *, strict: bool = True) -> None:
+    if _client_financials_table_has_header(page, "SOURCE"):
+        return
+
+    source_button = page.get_by_role("button", name=re.compile(r"^Source$", re.I)).first
+    try:
+        if source_button.is_visible(timeout=3000):
+            source_button.click()
+            page.wait_for_load_state("networkidle", timeout=30_000)
+            page.wait_for_timeout(1500)
+    except Exception:
+        pass
+
+    if strict and not _client_financials_table_has_header(page, "SOURCE"):
+        raise RuntimeError("Client Financials 页面未能启用 Source 维度，请确认页面维度包含 login/source")
+
+
+def _client_financials_table_has_header(page: Any, header: str) -> bool:
+    try:
+        headers = page.evaluate(
+            """
+            () => Array.from(document.querySelectorAll('[role=columnheader], .ag-header-cell, button'))
+              .map((el) => (el.innerText || el.textContent || '').trim().toUpperCase())
+              .filter(Boolean)
+            """
+        )
+    except Exception:
+        return False
+    return header.upper() in headers
+
+
+def _apply_client_financials_source_filter(page: Any, source_label: str) -> None:
+    try:
+        _ensure_client_financials_filters_open(page)
+        source_select = page.locator('.McFilter-content .ant-select:has-text("Source")').first
+        source_select.wait_for(state="visible", timeout=10_000)
+        source_select.click()
+        page.wait_for_timeout(300)
+        option = page.get_by_text(source_label, exact=True).last
+        option.wait_for(state="visible", timeout=10_000)
+        option.click()
+        page.keyboard.press("Escape")
+        _submit_client_financials_filters(page)
+    except Exception:
+        return
+
+
+def _ensure_client_financials_filters_open(page: Any) -> None:
+    if page.locator(".McFilter-content:visible").count() > 0:
+        return
+    candidates = [
+        page.locator(".mc-filter-visible-hover"),
+        page.locator(".mc-filter-visible-btn"),
+        page.locator('[class*="filter" i]').first,
+    ]
+    trigger = _first_visible_playwright_locator(candidates)
+    if trigger is None:
+        raise RuntimeError("Could not find Client Financials filters trigger")
+    trigger.click()
+    page.locator(".McFilter-content").wait_for(state="visible", timeout=10_000)
+
+
+def _submit_client_financials_filters(page: Any) -> None:
+    candidates = [
+        page.get_by_role("button", name=re.compile(r"search|query|apply|submit|查询|搜索", re.I)),
+        page.locator('button:has-text("Search")'),
+        page.locator('button:has-text("Query")'),
+        page.locator('button:has-text("查询")'),
+        page.locator('button:has-text("搜索")'),
+    ]
+    submit = _first_visible_playwright_locator(candidates)
+    if submit is None:
+        return
+    submit.click()
+    page.wait_for_load_state("networkidle", timeout=30_000)
+    page.wait_for_timeout(1500)
+
+
+def _trigger_client_financials_export_download(page: Any) -> Any:
+    candidates = [
+        page.get_by_role("button", name=re.compile(r"export|download|excel|csv|导出|下载", re.I)),
+        page.get_by_text(re.compile(r"export|download|excel|csv|导出|下载", re.I)),
+        page.locator(
+            'button:has-text("Export"), button:has-text("Download"), '
+            'button:has-text("Excel"), button:has-text("CSV"), '
+            'button:has-text("导出"), button:has-text("下载")'
+        ),
+    ]
+    export_button = _first_visible_playwright_locator(candidates)
+    if export_button is not None:
+        try:
+            with page.expect_download(timeout=20_000) as download_info:
+                export_button.click()
+            return download_info.value
+        except Exception:
+            pass
+
+    try:
+        with page.expect_download(timeout=20_000) as download_info:
+            clicked = page.evaluate(
+                """
+                () => {
+                  const viewportWidth = window.innerWidth;
+                  const candidates = Array.from(document.querySelectorAll('div,button,a,span'))
+                    .filter((el) => {
+                      const rect = el.getBoundingClientRect();
+                      const style = window.getComputedStyle(el);
+                      return rect.width >= 14
+                        && rect.width <= 42
+                        && rect.height >= 14
+                        && rect.height <= 42
+                        && rect.x >= viewportWidth - 96
+                        && rect.y >= 48
+                        && rect.y <= 112
+                        && style.visibility !== 'hidden'
+                        && style.display !== 'none';
+                    })
+                    .sort((left, right) => left.getBoundingClientRect().x - right.getBoundingClientRect().x);
+                  const exportIcon = candidates[candidates.length - 1];
+                  if (!exportIcon) return false;
+                  exportIcon.click();
+                  return true;
+                }
+                """
+            )
+            if not clicked:
+                raise RuntimeError("Could not find Client Financials export control")
+        return download_info.value
+    except Exception:
+        pass
+
+    menu_item = _first_visible_playwright_locator(
+        [
+            page.get_by_role("menuitem", name=re.compile(r"excel|csv|export|download|导出|下载", re.I)),
+            page.get_by_text(re.compile(r"excel|csv|export|download|导出|下载", re.I)),
+        ]
+    )
+    if menu_item is None:
+        raise RuntimeError("Client Financials 页面没有找到可用的导出入口")
+    with page.expect_download(timeout=30_000) as download_info:
+        menu_item.click()
+    return download_info.value
+
+
+def _first_visible_playwright_locator(candidates: list[Any]) -> Any | None:
+    for candidate in candidates:
+        try:
+            count = candidate.count()
+        except Exception:
+            continue
+        for index in range(count):
+            item = candidate.nth(index)
+            try:
+                if item.is_visible(timeout=500):
+                    return item
+            except Exception:
+                continue
+    return None
+
+
+def _parse_client_financials_export_file(path: Path) -> list[dict[str, Any]]:
+    suffix = path.suffix.lower()
+    content = path.read_bytes()
+    if suffix == ".zip":
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            for name in archive.namelist():
+                if name.endswith("/") or name.startswith("__MACOSX/"):
+                    continue
+                rows = _parse_client_financials_export_bytes(name, archive.read(name))
+                if rows:
+                    return rows
+        return []
+    if suffix in {".xlsx", ".xlsm"} or content[:2] == b"PK":
+        return _parse_excel_rows(path)
+    return _parse_overview_csv(_decode_text(content))
+
+
+def _parse_client_financials_export_bytes(name: str, content: bytes) -> list[dict[str, Any]]:
+    suffix = Path(name).suffix.lower()
+    if suffix in {".xlsx", ".xlsm"} or content[:2] == b"PK":
+        return _parse_excel_rows(io.BytesIO(content))
+    return _parse_overview_csv(_decode_text(content))
+
+
+def _parse_excel_rows(path: Any) -> list[dict[str, Any]]:
+    from openpyxl import load_workbook
+
+    workbook = load_workbook(path, data_only=True, read_only=True)
+    try:
+        sheet = workbook.active
+        rows = list(sheet.iter_rows(values_only=True))
+    finally:
+        workbook.close()
+    if not rows:
+        return []
+
+    header_index = _find_export_header_index(rows)
+    if header_index is None:
+        return []
+    headers = [_overview_csv_key(str(value or "")) for value in rows[header_index]]
+    parsed: list[dict[str, Any]] = []
+    for row in rows[header_index + 1:]:
+        item: dict[str, Any] = {}
+        for index, header in enumerate(headers):
+            if not header:
+                continue
+            value = row[index] if index < len(row) else None
+            item[header] = value
+        if any(value not in {None, ""} for value in item.values()):
+            parsed.append(item)
+    return parsed
+
+
+def _find_export_header_index(rows: list[tuple[Any, ...]]) -> int | None:
+    for index, row in enumerate(rows[:20]):
+        normalized = {_overview_csv_key(str(value or "")) for value in row}
+        if "login" in normalized and "source" in normalized:
+            return index
+    return None
 
 
 def _with_client_financials_source(

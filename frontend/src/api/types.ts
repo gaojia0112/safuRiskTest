@@ -136,6 +136,16 @@ export interface ComparisonDetail {
   created_at: string;
 }
 
+export interface TimeDecayRiskhubJson {
+  run_id: string;
+  target_id: string;
+  system?: string;
+  artifact: string;
+  payload: unknown;
+}
+
+export type TimeDecaySystemJson = TimeDecayRiskhubJson;
+
 export interface Incident {
   id: string;
   monitor_id: string;

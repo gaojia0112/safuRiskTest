@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.models import ComparisonDetail, Finding, Incident, Monitor, MonitorRun, new_id
+from app.domain.time_decay_symbols import normalize_time_decay_symbol_category
 from app.engines.comparator import CompareDetail, compare_keyed_records, compare_time_series
 from app.engines.normalizer import normalize_riskhub_time_decay, normalize_safurisk_time_decay
 from app.services.artifacts import write_json_artifact
@@ -19,8 +20,6 @@ from app.services.auth_state import BrowserStorageState
 from app.services.automation import run_automations_for_run
 from app.services.http_client import ApiClient
 from app.services.incidents import upsert_incident
-from app.services.local_test_reports import write_latest_test_report
-from app.services.reports import create_report_snapshot_for_run
 from app.services.target_resolver import (
     NO_TRADE_SYMBOL_PLACEHOLDER,
     NO_TRADE_SYMBOL_SKIP_REASON,
@@ -58,12 +57,18 @@ async def run_monitor(
     position_mode: str | None = None,
     manual_logins: list[str] | None = None,
     overview_source: str | None = None,
+    target_source_page: str | None = None,
+    overview_symbol_category: str | None = None,
+    overview_symbols: list[str] | None = None,
     target_limit: int | None = None,
     target_offset: int | None = None,
 ) -> MonitorRun:
     manual_date_range = _normalize_manual_date_range(start_date, end_date)
     normalized_position_mode = _normalize_position_mode(position_mode)
     normalized_overview_source = _normalize_overview_source(overview_source)
+    normalized_target_source_page = _normalize_target_source_page(target_source_page)
+    normalized_overview_symbol_category = _normalize_overview_symbol_category(overview_symbol_category)
+    normalized_overview_symbols = _normalize_overview_symbols(overview_symbols)
     normalized_target_limit = _normalize_target_limit(target_limit)
     normalized_target_offset = _normalize_target_offset(target_offset)
     manual_login_specs = _normalize_manual_login_specs(manual_logins, normalized_position_mode)
@@ -73,6 +78,9 @@ async def run_monitor(
             date_range_override=manual_date_range,
             runtime_include_logins=manual_login_specs,
             runtime_overview_source=normalized_overview_source,
+            runtime_target_source_page=normalized_target_source_page,
+            runtime_overview_symbol_category=normalized_overview_symbol_category,
+            runtime_overview_symbols=normalized_overview_symbols,
             runtime_target_limit=normalized_target_limit,
             runtime_target_offset=normalized_target_offset,
         ),
@@ -97,7 +105,7 @@ async def run_monitor(
 
     try:
         if not targets:
-            raise ValueError("No enabled targets resolved for monitor")
+            raise ValueError(_no_targets_error_message(target_resolution.warnings))
 
         target_results = await run_targets(monitor=monitor, run=run, targets=targets)
         for target, (target_summary, details) in zip(targets, target_results):
@@ -119,19 +127,19 @@ async def run_monitor(
         run.missing_points = sum(int(item.get("missing_points") or 0) for item in target_summaries)
         run.summary = {
             "targets": target_summaries,
-            "target_resolution": {
-                "stats": target_resolution.stats,
-                "warnings": target_resolution.warnings,
-                "source_count": len((target_resolution.source_config or {}).get("sources") or []),
-                "strategy": (target_resolution.source_config or {}).get("strategy", "legacy_inline"),
-                "target_concurrency": _target_concurrency(monitor),
-                "manual_date_range": manual_date_range,
-                "position_mode": normalized_position_mode,
-                "manual_logins": [item["login"] for item in manual_login_specs],
-                "overview_source": normalized_overview_source,
-                "target_limit": normalized_target_limit,
-                "target_offset": normalized_target_offset,
-            },
+            "target_resolution": _runtime_target_resolution_summary(
+                monitor=monitor,
+                target_resolution=target_resolution,
+                manual_date_range=manual_date_range,
+                normalized_position_mode=normalized_position_mode,
+                manual_login_specs=manual_login_specs,
+                normalized_overview_source=normalized_overview_source,
+                normalized_target_source_page=normalized_target_source_page,
+                normalized_overview_symbol_category=normalized_overview_symbol_category,
+                normalized_overview_symbols=normalized_overview_symbols,
+                normalized_target_limit=normalized_target_limit,
+                normalized_target_offset=normalized_target_offset,
+            ),
             "dimension_summary": run_dimension_summary(target_summaries),
             "details_count": len(all_details),
         }
@@ -140,6 +148,25 @@ async def run_monitor(
     except Exception as exc:
         run.status = "ERROR"
         run.error_message = str(exc)
+        run.summary = {
+            **(run.summary or {}),
+            "targets": target_summaries,
+            "target_resolution": _runtime_target_resolution_summary(
+                monitor=monitor,
+                target_resolution=target_resolution,
+                manual_date_range=manual_date_range,
+                normalized_position_mode=normalized_position_mode,
+                manual_login_specs=manual_login_specs,
+                normalized_overview_source=normalized_overview_source,
+                normalized_target_source_page=normalized_target_source_page,
+                normalized_overview_symbol_category=normalized_overview_symbol_category,
+                normalized_overview_symbols=normalized_overview_symbols,
+                normalized_target_limit=normalized_target_limit,
+                normalized_target_offset=normalized_target_offset,
+            ),
+            "dimension_summary": run_dimension_summary(target_summaries),
+            "details_count": len(all_details),
+        }
         monitor.status = "ERROR"
     finally:
         run.finished_at = datetime.utcnow()
@@ -148,18 +175,51 @@ async def run_monitor(
         db.add(monitor)
         db.commit()
         db.refresh(run)
-        report = create_report_snapshot_for_run(db, run, monitor)
-        try:
-            local_report = write_latest_test_report(run, monitor, report)
-        except Exception as exc:
-            local_report = {"type": "time_decay_html_report", "error": str(exc)}
-        if local_report:
-            run.summary = {**(run.summary or {}), "local_report": local_report}
-            db.add(run)
-            db.commit()
         run_automations_for_run(db, run, monitor)
 
     return run
+
+
+def _runtime_target_resolution_summary(
+    *,
+    monitor: Monitor,
+    target_resolution: Any,
+    manual_date_range: dict[str, str] | None,
+    normalized_position_mode: str | None,
+    manual_login_specs: list[dict[str, Any]],
+    normalized_overview_source: str | None,
+    normalized_target_source_page: str,
+    normalized_overview_symbol_category: str | None,
+    normalized_overview_symbols: list[str],
+    normalized_target_limit: int | None,
+    normalized_target_offset: int | None,
+) -> dict[str, Any]:
+    return {
+        "stats": target_resolution.stats,
+        "warnings": target_resolution.warnings,
+        "source_count": len((target_resolution.source_config or {}).get("sources") or []),
+        "strategy": (target_resolution.source_config or {}).get("strategy", "legacy_inline"),
+        "target_concurrency": _target_concurrency(monitor),
+        "manual_date_range": manual_date_range,
+        "position_mode": normalized_position_mode,
+        "manual_logins": [item["login"] for item in manual_login_specs],
+        "overview_source": normalized_overview_source,
+        "target_source_page": normalized_target_source_page,
+        "overview_symbol_category": normalized_overview_symbol_category,
+        "overview_symbols": normalized_overview_symbols,
+        "target_limit": normalized_target_limit,
+        "target_offset": normalized_target_offset,
+    }
+
+
+def _no_targets_error_message(warnings: list[str]) -> str:
+    joined = "；".join(str(warning) for warning in warnings if warning)
+    lowered = joined.lower()
+    if "authentication token has expired" in lowered or "登录态无效" in joined or "login" in lowered and "expired" in lowered:
+        return f"Safurisk 登录态无效或已过期，请重新登录 Safu 并刷新 .auth/。{joined}"
+    if joined:
+        return f"未解析到可执行的 Time Decay login，请检查取数页面、Source、取值数量和查询日期。{joined}"
+    return "未解析到可执行的 Time Decay login，请检查取数页面、Source、取值数量和查询日期。"
 
 
 def _safe_trigger(trigger: str) -> str:
@@ -222,15 +282,55 @@ def _normalize_overview_source(overview_source: str | None) -> str | None:
     return aliases[normalized]
 
 
+def _normalize_target_source_page(target_source_page: str | None) -> str:
+    if not target_source_page:
+        return "watch-list"
+    value = str(target_source_page).strip()
+    if not value:
+        return "watch-list"
+    normalized = value.rstrip("/").lower()
+    aliases = {
+        "watch-list": "watch-list",
+        "watchlist": "watch-list",
+        "https://safurisk.com/watch-list": "watch-list",
+        "/watch-list": "watch-list",
+        "trade-reports": "trade-reports",
+        "tradereports": "trade-reports",
+        "trade_reports": "trade-reports",
+        "https://safurisk.com/reports/trade-reports": "trade-reports",
+        "/reports/trade-reports": "trade-reports",
+        "overview": "overview",
+        "safu-overview": "overview",
+        "safurisk-overview": "overview",
+        "https://safurisk.com": "overview",
+        "https://safurisk.com/": "overview",
+        "/": "overview",
+        "client-financials": "client-financials",
+        "clientfinancials": "client-financials",
+        "https://safurisk.com/dashboard/client-financials": "client-financials",
+        "/dashboard/client-financials": "client-financials",
+    }
+    if normalized not in aliases:
+        raise ValueError("target_source_page 仅支持 trade-reports、overview、watch-list、client-financials")
+    return aliases[normalized]
+
+
+def _normalize_overview_symbol_category(category: str | None) -> str | None:
+    normalized = normalize_time_decay_symbol_category(category)
+    if category and normalized is None:
+        raise ValueError("Symbol筛选仅支持全部分类、指数、外汇、贵金属、加密货币、股票、能源、其他、不筛选")
+    return normalized
+
+
 def _normalize_target_limit(target_limit: int | None) -> int | None:
     if target_limit is None:
         return None
     try:
         value = int(target_limit)
     except (TypeError, ValueError):
-        raise ValueError("target_limit 仅支持 1-100 的整数") from None
-    if value < 1 or value > 100:
-        raise ValueError("target_limit 仅支持 1-100 的整数")
+        raise ValueError("target_limit 仅支持 1-500 的整数") from None
+    if value < 1 or value > 500:
+        raise ValueError("target_limit 仅支持 1-500 的整数")
     return value
 
 
@@ -244,6 +344,25 @@ def _normalize_target_offset(target_offset: int | None) -> int | None:
     if value < 0 or value > 1000:
         raise ValueError("target_offset 仅支持 0-1000 的整数")
     return value
+
+
+def _normalize_overview_symbols(symbols: list[str] | None) -> list[str]:
+    if not symbols:
+        return []
+    normalized: list[str] = []
+    seen: set[str] = set()
+    for item in symbols:
+        value = str(item or "").strip()
+        if not value:
+            continue
+        key = value.upper()
+        if key in seen:
+            continue
+        seen.add(key)
+        normalized.append(value)
+    if len(normalized) > 200:
+        raise ValueError("Symbol 筛选最多支持 200 个")
+    return normalized
 
 
 def _normalize_manual_login_specs(
@@ -664,6 +783,8 @@ def _target_skipped_pass(
 ) -> tuple[dict[str, Any], list[CompareDetail]]:
     target_id = str(target["target_id"])
     reason = str(target.get("skip_reason") or dimensions.get("skip_reason") or NO_TRADE_SYMBOL_SKIP_REASON)
+    target_symbol = target.get("symbol")
+    summary_symbol = None if target_symbol == NO_TRADE_SYMBOL_PLACEHOLDER else target_symbol
     summary_dimensions = dict(dimensions)
     if target.get("symbol") == NO_TRADE_SYMBOL_PLACEHOLDER:
         summary_dimensions.pop("symbol", None)
@@ -673,7 +794,7 @@ def _target_skipped_pass(
     summary = {
         "target_id": target_id,
         "login": target.get("login"),
-        "symbol": None,
+        "symbol": summary_symbol,
         "target_symbol": target.get("symbol"),
         "start_date": target.get("start_date"),
         "end_date": target.get("end_date"),
@@ -698,7 +819,7 @@ def _target_skipped_pass(
         "dimensions": summary_dimensions,
         "search_conditions": {
             "login": target.get("login"),
-            "symbol": None,
+            "symbol": summary_symbol,
             "position": target.get("position"),
             "position_label": target.get("position_label"),
             "safurisk_mt": target.get("safurisk_mt"),

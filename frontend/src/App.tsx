@@ -1,4 +1,4 @@
-import { Activity, BellRing, FileSpreadsheet, FileText, GitCompareArrows, LineChart, PlayCircle, Radar, ShieldCheck, Table2, UsersRound } from 'lucide-react';
+import { Activity, BellRing, FileJson, FileSpreadsheet, FileText, GitCompareArrows, LineChart, PlayCircle, Radar, ShieldCheck, Table2, UsersRound } from 'lucide-react';
 import { Layout, Menu, Typography } from 'antd';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import TimeDecayCompare from './pages/TimeDecayCompare';
@@ -66,6 +66,16 @@ export default function App() {
                       label: <Link to="/time-decay/close/xy-detail">X-Y 明细</Link>,
                     },
                     {
+                      key: 'time-decay-close-safurisk-json',
+                      icon: <FileJson size={16} />,
+                      label: <Link to="/time-decay/close/safurisk-json">Safu JSON</Link>,
+                    },
+                    {
+                      key: 'time-decay-close-riskhub-json',
+                      icon: <FileJson size={16} />,
+                      label: <Link to="/time-decay/close/riskhub-json">RiskHub JSON</Link>,
+                    },
+                    {
                       key: 'time-decay-close-login-report',
                       icon: <FileSpreadsheet size={16} />,
                       label: <Link to="/time-decay/close/login-report">Login 报表</Link>,
@@ -93,6 +103,16 @@ export default function App() {
                       label: <Link to="/time-decay/open/xy-detail">X-Y 明细</Link>,
                     },
                     {
+                      key: 'time-decay-open-safurisk-json',
+                      icon: <FileJson size={16} />,
+                      label: <Link to="/time-decay/open/safurisk-json">Safu JSON</Link>,
+                    },
+                    {
+                      key: 'time-decay-open-riskhub-json',
+                      icon: <FileJson size={16} />,
+                      label: <Link to="/time-decay/open/riskhub-json">RiskHub JSON</Link>,
+                    },
+                    {
                       key: 'time-decay-open-login-report',
                       icon: <FileSpreadsheet size={16} />,
                       label: <Link to="/time-decay/open/login-report">Login 报表</Link>,
@@ -118,6 +138,16 @@ export default function App() {
                       key: 'time-decay-close-open-xy-detail',
                       icon: <Table2 size={16} />,
                       label: <Link to="/time-decay/close-open/xy-detail">X-Y 明细</Link>,
+                    },
+                    {
+                      key: 'time-decay-close-open-safurisk-json',
+                      icon: <FileJson size={16} />,
+                      label: <Link to="/time-decay/close-open/safurisk-json">Safu JSON</Link>,
+                    },
+                    {
+                      key: 'time-decay-close-open-riskhub-json',
+                      icon: <FileJson size={16} />,
+                      label: <Link to="/time-decay/close-open/riskhub-json">RiskHub JSON</Link>,
                     },
                     {
                       key: 'time-decay-close-open-login-report',
@@ -231,14 +261,20 @@ export default function App() {
             <Route path="/time-decay/close/login-report" element={<TimeDecayCompare view="login-report" positionMode="close" />} />
             <Route path="/time-decay/close/allure-report" element={<TimeDecayCompare view="allure-report" positionMode="close" />} />
             <Route path="/time-decay/close/xy-detail" element={<TimeDecayCompare view="xy-detail" positionMode="close" />} />
+            <Route path="/time-decay/close/safurisk-json" element={<TimeDecayCompare view="safurisk-json" positionMode="close" />} />
+            <Route path="/time-decay/close/riskhub-json" element={<TimeDecayCompare view="riskhub-json" positionMode="close" />} />
             <Route path="/time-decay/open" element={<TimeDecayCompare view="overview" positionMode="open" />} />
             <Route path="/time-decay/open/login-report" element={<TimeDecayCompare view="login-report" positionMode="open" />} />
             <Route path="/time-decay/open/allure-report" element={<TimeDecayCompare view="allure-report" positionMode="open" />} />
             <Route path="/time-decay/open/xy-detail" element={<TimeDecayCompare view="xy-detail" positionMode="open" />} />
+            <Route path="/time-decay/open/safurisk-json" element={<TimeDecayCompare view="safurisk-json" positionMode="open" />} />
+            <Route path="/time-decay/open/riskhub-json" element={<TimeDecayCompare view="riskhub-json" positionMode="open" />} />
             <Route path="/time-decay/close-open" element={<TimeDecayCompare view="overview" positionMode="close&open" />} />
             <Route path="/time-decay/close-open/login-report" element={<TimeDecayCompare view="login-report" positionMode="close&open" />} />
             <Route path="/time-decay/close-open/allure-report" element={<TimeDecayCompare view="allure-report" positionMode="close&open" />} />
             <Route path="/time-decay/close-open/xy-detail" element={<TimeDecayCompare view="xy-detail" positionMode="close&open" />} />
+            <Route path="/time-decay/close-open/safurisk-json" element={<TimeDecayCompare view="safurisk-json" positionMode="close&open" />} />
+            <Route path="/time-decay/close-open/riskhub-json" element={<TimeDecayCompare view="riskhub-json" positionMode="close&open" />} />
             <Route path="/alter-alert" element={<Navigate to="/safu-alter" replace />} />
             <Route path="/safu-alter" element={<Alerts view="overview" />} />
             <Route path="/safu-alter/allure-report" element={<Alerts view="allure-report" />} />
@@ -264,6 +300,8 @@ function selectedMenuKey(pathname: string) {
   const modeKey = timeDecayModeKey(pathname);
   if (pathname.includes('/login-report')) return `time-decay-${modeKey}-login-report`;
   if (pathname.includes('/xy-detail')) return `time-decay-${modeKey}-xy-detail`;
+  if (pathname.includes('/safurisk-json')) return `time-decay-${modeKey}-safurisk-json`;
+  if (pathname.includes('/riskhub-json')) return `time-decay-${modeKey}-riskhub-json`;
   if (pathname.includes('/allure-report')) return `time-decay-${modeKey}-allure-report`;
   return `time-decay-${modeKey}-overview`;
 }
@@ -281,6 +319,12 @@ function topbarTitleFor(selectedKey: string) {
   if (selectedKey === 'time-decay-open-xy-detail') return 'Time Decay · Open X-Y 明细';
   if (selectedKey === 'time-decay-close-open-xy-detail') return 'Time Decay · Close&Open X-Y 明细';
   if (selectedKey === 'time-decay-close-xy-detail') return 'Time Decay · Close X-Y 明细';
+  if (selectedKey === 'time-decay-open-riskhub-json') return 'Time Decay · Open RiskHub JSON';
+  if (selectedKey === 'time-decay-close-open-riskhub-json') return 'Time Decay · Close&Open RiskHub JSON';
+  if (selectedKey === 'time-decay-close-riskhub-json') return 'Time Decay · Close RiskHub JSON';
+  if (selectedKey === 'time-decay-open-safurisk-json') return 'Time Decay · Open Safu JSON';
+  if (selectedKey === 'time-decay-close-open-safurisk-json') return 'Time Decay · Close&Open Safu JSON';
+  if (selectedKey === 'time-decay-close-safurisk-json') return 'Time Decay · Close Safu JSON';
   if (selectedKey === 'time-decay-open-allure-report') return 'Time Decay · Open 测试报告';
   if (selectedKey === 'time-decay-close-open-allure-report') return 'Time Decay · Close&Open 测试报告';
   if (selectedKey === 'time-decay-close-allure-report') return 'Time Decay · Close 测试报告';

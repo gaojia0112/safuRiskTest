@@ -1,12 +1,13 @@
 import { Alert, App, Button, Card, DatePicker, Input, InputNumber, Select, Space, Spin, Table, Tooltip } from 'antd';
 import dayjs, { type Dayjs } from 'dayjs';
-import { BarChart3, Clock3, Download, ExternalLink, Gauge, GitCompareArrows, KeyRound, Play, RefreshCw, RotateCcw, Save, Table2, Target } from 'lucide-react';
+import { BarChart3, Clock3, Download, ExternalLink, FileJson, Gauge, GitCompareArrows, KeyRound, Play, RefreshCw, RotateCcw, Save, Table2, Target } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
-import type { ComparisonDetail, Monitor, MonitorRun, MonitorTargets } from '../api/types';
+import type { ComparisonDetail, Monitor, MonitorRun, MonitorTargets, TimeDecayRiskhubJson } from '../api/types';
 import { DiffChart } from '../components/DiffChart';
+import { JsonBlock } from '../components/JsonBlock';
 import { StatusBadge } from '../components/StatusBadge';
 import { saveBinaryFile, saveHtmlText } from '../utils/download';
 
@@ -22,15 +23,42 @@ const OVERVIEW_SOURCE_OPTIONS = [
   { label: 'MT5Live', value: 'MT5Live' },
   { label: 'MT4Live', value: 'MT4Live' },
 ];
+const TARGET_SOURCE_PAGE_OPTIONS = [
+  { label: 'Trade Reports', value: 'trade-reports' },
+  { label: 'Overview', value: 'overview' },
+  { label: 'Watch List', value: 'watch-list' },
+  { label: 'Client Financials', value: 'client-financials' },
+];
 const TARGET_LIMIT_OPTIONS = [
   { label: '取 10 个', value: '10' },
   { label: '取 20 个', value: '20' },
   { label: '取 30 个', value: '30' },
   { label: '自定义', value: 'custom' },
 ];
+const OVERVIEW_SYMBOL_FILTER_OPTIONS = [
+  { label: '全部分类（463）', value: 'all-categories' },
+  { label: '指数（33）', value: '指数' },
+  { label: '外汇（184）', value: '外汇' },
+  { label: '贵金属（23）', value: '贵金属' },
+  { label: '加密货币（67）', value: '加密货币' },
+  { label: '股票（120）', value: '股票' },
+  { label: '能源（35）', value: '能源' },
+  { label: '其他（1）', value: '其他' },
+  { label: '不筛选', value: 'none' },
+];
+const OVERVIEW_SYMBOL_CATEGORY_COUNTS: Record<string, number> = {
+  'all-categories': 463,
+  指数: 33,
+  外汇: 184,
+  贵金属: 23,
+  加密货币: 67,
+  股票: 120,
+  能源: 35,
+  其他: 1,
+};
 const { RangePicker } = DatePicker;
 
-type TimeDecayView = 'overview' | 'login-report' | 'xy-detail' | 'allure-report';
+type TimeDecayView = 'overview' | 'login-report' | 'xy-detail' | 'allure-report' | 'riskhub-json' | 'safurisk-json';
 type TimeDecayPositionMode = 'close' | 'open' | 'close&open';
 
 type PointRow = {
@@ -46,9 +74,26 @@ type PointRow = {
   flags: string[];
 };
 
+type ReportChartPoint = {
+  time: number;
+  safurisk: number;
+  riskhub: number;
+  absDiff: number;
+  overThreshold: boolean;
+};
+
+type ReportChartCard = {
+  key: string;
+  row: LoginReportRow;
+  points: ReportChartPoint[];
+  minY: number;
+  maxY: number;
+};
+
 type XYDetailExportRow = PointRow & {
   login: string;
   symbol: string;
+  source: string;
   position: string;
   safuriskMt: string;
   riskhubServerId: string;
@@ -69,6 +114,8 @@ type LoginReportRow = {
   symbol: string;
   status: string;
   position: string;
+  source: string;
+  symbolCategory: string;
   sourceRank: number | null;
   netLots: number | null;
   selectedSymbolCloseCount: number | null;
@@ -165,11 +212,17 @@ export default function TimeDecayCompare({
   const [running, setRunning] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [savingReport, setSavingReport] = useState(false);
+  const [riskhubJson, setRiskhubJson] = useState<TimeDecayRiskhubJson | null>(null);
+  const [riskhubJsonLoading, setRiskhubJsonLoading] = useState(false);
+  const [riskhubJsonError, setRiskhubJsonError] = useState('');
   const detailRequestSeq = useRef(0);
+  const riskhubJsonRequestSeq = useRef(0);
   const dateRangeInitialized = useRef(false);
   const [runDateRange, setRunDateRange] = useState<DateRangeValue>(null);
   const [manualLoginInput, setManualLoginInput] = useState('');
   const [overviewSource, setOverviewSource] = useState('all');
+  const [targetSourcePage, setTargetSourcePage] = useState('trade-reports');
+  const [overviewSymbolMode, setOverviewSymbolMode] = useState('all-categories');
   const [targetLimitMode, setTargetLimitMode] = useState('30');
   const [customTargetLimit, setCustomTargetLimit] = useState<number | null>(30);
   const [targetOffset, setTargetOffset] = useState<number | null>(0);
@@ -177,9 +230,27 @@ export default function TimeDecayCompare({
   const load = async (preferredRunId?: string | null, options: { resolveTargets?: boolean } = {}) => {
     setLoading(true);
     try {
+      const targetLimit =
+        targetSourcePage === 'trade-reports' && overviewSymbolMode !== 'none'
+          ? OVERVIEW_SYMBOL_CATEGORY_COUNTS[overviewSymbolMode] ?? null
+          : resolvedTargetLimit(targetLimitMode, customTargetLimit);
+      const resolvedOffset = resolvedTargetOffset(targetOffset);
       const [monitorData, targetData, runData] = await Promise.all([
         api.monitor(MONITOR_ID),
-        options.resolveTargets ? api.monitorTargets(MONITOR_ID) : Promise.resolve(null),
+        options.resolveTargets
+          ? api.monitorTargets(MONITOR_ID, {
+              start_date: runDateRange?.[0] ? formatDayjsDate(runDateRange[0]) : undefined,
+              end_date: runDateRange?.[1] ? formatDayjsDate(runDateRange[1]) : undefined,
+              overview_source: overviewSource === 'all' ? undefined : overviewSource,
+              target_source_page: targetSourcePage,
+              overview_symbol_category:
+                targetSourcePage === 'trade-reports' && overviewSymbolMode !== 'none'
+                  ? overviewSymbolMode
+                  : undefined,
+              target_limit: targetLimit ?? undefined,
+              target_offset: resolvedOffset ?? undefined,
+            })
+          : Promise.resolve(null),
         api.runs(),
       ]);
       const monitorRuns = runData
@@ -257,8 +328,11 @@ export default function TimeDecayCompare({
   );
   const sourceWarning = filteredMonitorTargets?.warnings?.[0] || '';
   const sourceState = useMemo(
-    () => (filteredMonitorTargets ? targetSourceState(sourceWarning, sourceTargetCount) : idleTargetSourceState()),
-    [filteredMonitorTargets, sourceWarning, sourceTargetCount],
+    () =>
+      filteredMonitorTargets
+        ? targetSourceState(sourceWarning, sourceTargetCount, targetSourcePage)
+        : idleTargetSourceState(),
+    [filteredMonitorTargets, sourceWarning, sourceTargetCount, targetSourcePage],
   );
   const targetsResolved = filteredMonitorTargets !== null;
   const hasResolvedTargets = !targetsResolved || sourceTargetCount > 0;
@@ -299,6 +373,10 @@ export default function TimeDecayCompare({
     () => buildLoginReportRows(activeRun, details, filteredMonitorTargets, compareWindow, threshold, positionMode),
     [activeRun, details, filteredMonitorTargets, compareWindow.min, compareWindow.max, compareWindow.maxExclusive, threshold, positionMode],
   );
+  const reportChartCards = useMemo(
+    () => buildReportChartCards(loginReportRows, details, compareWindow, threshold),
+    [loginReportRows, details, compareWindow.min, compareWindow.max, compareWindow.maxExclusive, threshold],
+  );
   const activeLoginReportRow = useMemo(
     () => loginReportRows.find((row) => row.targetId === activeTargetId) || null,
     [loginReportRows, activeTargetId],
@@ -323,12 +401,53 @@ export default function TimeDecayCompare({
     [loginReportRows],
   );
   const pageCopy = timeDecayViewCopy(view, positionCopy.label);
+  const jsonSystem = view === 'safurisk-json' ? 'Safu' : 'RiskHub';
   const hasClearableResult = Boolean(activeRun || runs.length || details.length || monitorTargets);
+  const selectedSymbolCategoryCount =
+    targetSourcePage === 'trade-reports' && overviewSymbolMode !== 'none'
+      ? OVERVIEW_SYMBOL_CATEGORY_COUNTS[overviewSymbolMode] ?? null
+      : null;
+  const usesAutoCategoryLimit = selectedSymbolCategoryCount !== null;
 
   useEffect(() => {
     if (!activeTargetId || !runs.length) return;
     setSelectedRunId((current) => selectRunIdForTarget(runs, activeTargetId, current));
   }, [activeTargetId, runs]);
+
+  useEffect(() => {
+    if (!isTimeDecayJsonView(view) || !activeRun || !activeTargetId) {
+      setRiskhubJson(null);
+      setRiskhubJsonError('');
+      setRiskhubJsonLoading(false);
+      return;
+    }
+
+    const requestSeq = riskhubJsonRequestSeq.current + 1;
+    riskhubJsonRequestSeq.current = requestSeq;
+    setRiskhubJsonLoading(true);
+    setRiskhubJsonError('');
+    const loadJson =
+      view === 'safurisk-json'
+        ? api.timeDecaySafuriskJson(activeRun.id, activeTargetId)
+        : api.timeDecayRiskhubJson(activeRun.id, activeTargetId);
+    loadJson
+      .then((data) => {
+        if (riskhubJsonRequestSeq.current === requestSeq) {
+          setRiskhubJson(data);
+        }
+      })
+      .catch((error) => {
+        if (riskhubJsonRequestSeq.current === requestSeq) {
+          setRiskhubJson(null);
+          setRiskhubJsonError(error instanceof Error ? error.message : `${jsonSystem} JSON 加载失败`);
+        }
+      })
+      .finally(() => {
+        if (riskhubJsonRequestSeq.current === requestSeq) {
+          setRiskhubJsonLoading(false);
+        }
+      });
+  }, [view, activeRun?.id, activeTargetId, jsonSystem]);
 
   const runMonitor = async () => {
     if (!hasResolvedTargets) {
@@ -345,9 +464,9 @@ export default function TimeDecayCompare({
       message.warning(`手动添加 login 只支持数字：${manualLogins.invalid.join('、')}`);
       return;
     }
-    const targetLimit = resolvedTargetLimit(targetLimitMode, customTargetLimit);
+    const targetLimit = selectedSymbolCategoryCount ?? resolvedTargetLimit(targetLimitMode, customTargetLimit);
     if (targetLimit === null) {
-      message.warning('取值数量请输入 1-100 的整数');
+      message.warning('取值数量请输入 1-500 的整数');
       return;
     }
     const resolvedOffset = resolvedTargetOffset(targetOffset);
@@ -364,6 +483,11 @@ export default function TimeDecayCompare({
         position_mode: positionMode,
         manual_logins: manualLogins.logins,
         overview_source: overviewSource === 'all' ? undefined : overviewSource,
+        target_source_page: targetSourcePage,
+        overview_symbol_category:
+          targetSourcePage === 'trade-reports' && overviewSymbolMode !== 'none'
+            ? overviewSymbolMode
+            : undefined,
         target_limit: targetLimit,
         target_offset: resolvedOffset,
       });
@@ -440,6 +564,26 @@ export default function TimeDecayCompare({
     }
   };
 
+  const exportTimeDecayJson = async () => {
+    if (!riskhubJson || !activeRun) {
+      message.warning(`没有可导出的 ${jsonSystem} JSON，请先选择已有响应的 login`);
+      return;
+    }
+    setExporting(true);
+    try {
+      saveBinaryFile(
+        timeDecayJsonFilename(jsonSystem, positionMode, activeRun, conditions),
+        `${JSON.stringify(riskhubJson.payload, null, 2)}\n`,
+        'application/json;charset=utf-8',
+      );
+      message.success(`${jsonSystem} JSON 已导出`);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : `导出 ${jsonSystem} JSON 失败`);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   const saveLocalReport = async () => {
     if (!activeRun || !testReport) {
       message.warning('没有可保存的 Time Decay 报告，请先运行对比');
@@ -504,6 +648,18 @@ export default function TimeDecayCompare({
           </div>
           {view === 'overview' ? (
             <div className="time-decay-overview-source">
+              <span>取数页面</span>
+              <Select
+                value={targetSourcePage}
+                options={TARGET_SOURCE_PAGE_OPTIONS}
+                disabled={running}
+                onChange={setTargetSourcePage}
+                popupMatchSelectWidth={false}
+              />
+            </div>
+          ) : null}
+          {view === 'overview' ? (
+            <div className="time-decay-overview-source">
               <span>Source</span>
               <Select
                 value={overviewSource}
@@ -515,26 +671,44 @@ export default function TimeDecayCompare({
             </div>
           ) : null}
           {view === 'overview' ? (
-            <div className="time-decay-target-limit">
-              <span>取值数量</span>
+            <div className="time-decay-overview-source">
+              <span>Symbol筛选</span>
               <Select
-                value={targetLimitMode}
-                options={TARGET_LIMIT_OPTIONS}
-                disabled={running}
-                onChange={setTargetLimitMode}
+                value={targetSourcePage === 'trade-reports' ? overviewSymbolMode : 'none'}
+                options={OVERVIEW_SYMBOL_FILTER_OPTIONS}
+                disabled={running || targetSourcePage !== 'trade-reports'}
+                onChange={setOverviewSymbolMode}
                 popupMatchSelectWidth={false}
               />
-              {targetLimitMode === 'custom' ? (
-                <InputNumber
-                  min={1}
-                  max={100}
-                  precision={0}
-                  value={customTargetLimit}
-                  disabled={running}
-                  onChange={(value) => setCustomTargetLimit(value)}
-                  placeholder="1-100"
-                />
-              ) : null}
+            </div>
+          ) : null}
+          {view === 'overview' ? (
+            <div className="time-decay-target-limit">
+              <span>{usesAutoCategoryLimit ? 'Symbol数量' : '取值数量'}</span>
+              {usesAutoCategoryLimit ? (
+                <span className="time-decay-auto-limit">自动 {selectedSymbolCategoryCount} 个 symbol</span>
+              ) : (
+                <>
+                  <Select
+                    value={targetLimitMode}
+                    options={TARGET_LIMIT_OPTIONS}
+                    disabled={running}
+                    onChange={setTargetLimitMode}
+                    popupMatchSelectWidth={false}
+                  />
+                  {targetLimitMode === 'custom' ? (
+                    <InputNumber
+                      min={1}
+                      max={500}
+                      precision={0}
+                      value={customTargetLimit}
+                      disabled={running}
+                      onChange={(value) => setCustomTargetLimit(value)}
+                      placeholder="1-500"
+                    />
+                  ) : null}
+                </>
+              )}
             </div>
           ) : null}
           {view === 'overview' ? (
@@ -641,9 +815,9 @@ export default function TimeDecayCompare({
             </div>
           </div>
           <div className="source-diagnostics">
-            <Info label="账号来源" value="Safurisk Overview export" />
-            <Info label="选择规则" value="netLots 降序前 30" />
-            <Info label="去重规则" value="login 唯一" />
+            <Info label="账号来源" value={targetSourcePageLabel(targetSourcePage)} />
+            <Info label="选择规则" value={targetSourceSelectionRule(targetSourcePage)} />
+            <Info label="去重规则" value={targetSourceDedupeRule(targetSourcePage)} />
             <Info label="当前账号数" value={resolvedTargetCount} />
           </div>
         </Card>
@@ -755,6 +929,14 @@ export default function TimeDecayCompare({
                     <strong>{positionCopy.label} X-Y 对比明细</strong>
                     <span>查看当前 {positionCopy.label} 选中 login 的每个 time 点位、两套系统 y 值和 abs diff</span>
                   </Link>
+                  <Link to={`${modeBasePath}/riskhub-json`}>
+                    <strong>{positionCopy.label} RiskHub JSON</strong>
+                    <span>查看当前 {positionCopy.label} 选中 login / symbol 的 RiskHub 接口原始响应</span>
+                  </Link>
+                  <Link to={`${modeBasePath}/safurisk-json`}>
+                    <strong>{positionCopy.label} Safu JSON</strong>
+                    <span>查看当前 {positionCopy.label} 选中 login / symbol 的 Safu Time Decay 接口原始响应</span>
+                  </Link>
                 </div>
               </Card>
             </>
@@ -784,7 +966,7 @@ export default function TimeDecayCompare({
                   loading={detailLoading}
                   dataSource={loginReportRows}
                   tableLayout="fixed"
-                  scroll={{ x: 1450 }}
+                  scroll={{ x: 1180 }}
                   pagination={tablePagination(loginReportRows.length, 12)}
                   expandable={{
                     expandedRowRender: (record: LoginReportRow) => <ReportExpand row={record} />,
@@ -799,11 +981,13 @@ export default function TimeDecayCompare({
                       render: (_value: string, row: LoginReportRow) => (
                         <div className="report-login-cell">
                           <strong>{row.login}</strong>
-                          <span>{row.symbol} · {row.position} · netLots {formatNumber(row.netLots)}</span>
+                          <span>{row.symbol} · {row.position} · {row.source} · netLots {formatNumber(row.netLots)}</span>
                         </div>
                       ),
                     },
 	                    { title: '状态', dataIndex: 'status', width: 82, render: (value: string) => <StatusBadge status={String(value || 'UNKNOWN')} /> },
+		                    { title: 'Source', dataIndex: 'source', width: 92, ellipsis: true, sorter: textSorter('source') },
+                    { title: '分类', dataIndex: 'symbolCategory', width: 74, ellipsis: true, render: (value: string) => value || '-' },
                     { title: 'Position', dataIndex: 'position', width: 92, sorter: textSorter('position') },
                     {
                       title: 'URL',
@@ -811,17 +995,6 @@ export default function TimeDecayCompare({
                       width: 82,
                       render: (_value: string, row: LoginReportRow) => <ReportUrlLinks row={row} />,
                     },
-                    {
-                      title: '最大偏差 / X轴时间',
-                      dataIndex: 'maxAbsDiff',
-                      width: 118,
-                      align: 'right' as const,
-                      sorter: numberSorter('maxAbsDiff'),
-                      render: (_value: number | null, row: LoginReportRow) => <MaxDiffCell row={row} />,
-                    },
-                    { title: systemValueColumnTitle('Safu'), dataIndex: 'worstSafurisk', width: 88, align: 'right' as const, render: number4Cell },
-                    { title: systemValueColumnTitle('RiskHub'), dataIndex: 'worstRiskhub', width: 94, align: 'right' as const, render: number4Cell },
-	                    { title: 'P95偏差', dataIndex: 'p95AbsDiff', width: 78, align: 'right' as const, sorter: numberSorter('p95AbsDiff'), render: number2Cell },
                     { title: '平均偏差', dataIndex: 'avgAbsDiff', width: 78, align: 'right' as const, render: number2Cell },
                     { title: '缺失点', dataIndex: 'missingPoints', width: 68, align: 'right' as const, sorter: numberSorter('missingPoints') },
                     { title: '覆盖时间', dataIndex: 'coverage', width: 104, ellipsis: true },
@@ -844,6 +1017,8 @@ export default function TimeDecayCompare({
               missingPoints={reportMissingPoints}
               highlights={readableReportHighlights}
               detailLoading={detailLoading}
+              chartCards={reportChartCards}
+              compareWindow={compareWindow}
             />
           ) : null}
 
@@ -869,6 +1044,7 @@ export default function TimeDecayCompare({
               <div className="basic-detail-condition-grid">
                 <Info label="Login" value={conditions.login} />
                 <Info label="Symbol" value={conditions.symbol} />
+                <Info label="Source" value={conditions.source} />
                 <Info label="Position" value={conditions.position} />
                 <Info label="Safurisk MT" value={conditions.safuriskMt} />
                 <Info label="RiskHub Server" value={conditions.riskhubServerId} />
@@ -893,6 +1069,74 @@ export default function TimeDecayCompare({
                   ]}
                 />
               </div>
+            </Card>
+          ) : null}
+
+          {isTimeDecayJsonView(view) ? (
+            <Card className="data-card basic-table-card">
+              <div className="data-card-header basic-table-header">
+                <div className="basic-context-title">
+                  <FileJson size={15} />
+                  {jsonSystem} JSON
+                </div>
+                <div className="basic-table-header-actions">
+                  <span>{activeTargetId ? targetLabel(activeTargetId, filteredMonitorTargets, activeRun) : '请选择 login'}</span>
+                  <Button
+                    icon={<Download size={14} />}
+                    onClick={exportTimeDecayJson}
+                    disabled={!riskhubJson || riskhubJsonLoading}
+                    loading={exporting || riskhubJsonLoading}
+                  >
+                    导出 JSON
+                  </Button>
+                </div>
+              </div>
+              <div className="basic-detail-condition-grid">
+                <Info label="Login" value={conditions.login} />
+              <Info label="Symbol" value={conditions.symbol} />
+              <Info label="Source" value={conditions.source} />
+              <Info label="Position" value={conditions.position} />
+              <Info label="Safurisk MT" value={conditions.safuriskMt} />
+              <Info label="RiskHub Server" value={conditions.riskhubServerId} />
+              <Info label="日期范围" value={conditions.dateRange} />
+            </div>
+              {riskhubJsonError ? (
+                <Alert
+                  className="basic-source-warning"
+                  type="warning"
+                  showIcon
+                  message={`未读取到 ${jsonSystem} JSON`}
+                  description={riskhubJsonError}
+                />
+              ) : null}
+              <Spin spinning={riskhubJsonLoading}>
+                {riskhubJson ? (
+                  <div className="time-decay-json-panel">
+                    <div className="basic-run-context">
+                      <span>
+                        Run
+                        <strong>{riskhubJson.run_id}</strong>
+                      </span>
+                      <span>
+                        Target
+                      <strong>{riskhubJson.target_id}</strong>
+                    </span>
+                    <span>
+                      System
+                      <strong>{riskhubJson.system || jsonSystem}</strong>
+                    </span>
+                  </div>
+                  <JsonBlock value={riskhubJson.payload} />
+                </div>
+              ) : !riskhubJsonLoading && !riskhubJsonError ? (
+                <div className="empty-state basic-empty-state">
+                  <div>
+                    <strong>暂无 {jsonSystem} JSON</strong>
+                    <span>请选择已经执行过的 login / symbol 记录。</span>
+                  </div>
+                </div>
+                ) : null}
+              </Spin>
             </Card>
           ) : null}
         </>
@@ -924,10 +1168,26 @@ function timeDecayViewCopy(view: TimeDecayView, positionLabel: string) {
       subtitle: `最近一次 ${positionLabel} 批量对比结果`,
     };
   }
+  if (view === 'riskhub-json') {
+    return {
+      title: `${positionLabel} RiskHub JSON`,
+      subtitle: `查看当前 ${positionLabel} 选中 login / symbol 的 RiskHub 接口响应`,
+    };
+  }
+  if (view === 'safurisk-json') {
+    return {
+      title: `${positionLabel} Safu JSON`,
+      subtitle: `查看当前 ${positionLabel} 选中 login / symbol 的 Safu Time Decay 接口响应`,
+    };
+  }
   return {
     title: `${positionLabel} Time Decay走势一致性监控`,
     subtitle: `Safurisk 与 RiskHub ${positionLabel} 曲线对比`,
   };
+}
+
+function isTimeDecayJsonView(view: TimeDecayView) {
+  return view === 'riskhub-json' || view === 'safurisk-json';
 }
 
 function timeDecayPositionCopy(positionMode: TimeDecayPositionMode) {
@@ -1054,6 +1314,8 @@ function AllureStyleReport({
   missingPoints,
   highlights,
   detailLoading,
+  chartCards,
+  compareWindow,
 }: {
   activeRun: MonitorRun | null;
   testReport: TestReport | null;
@@ -1063,6 +1325,8 @@ function AllureStyleReport({
   missingPoints: number;
   highlights: string[];
   detailLoading: boolean;
+  chartCards: ReportChartCard[];
+  compareWindow: TimeWindow;
 }) {
   const total = rows.length;
   const passed = counts.PASS;
@@ -1157,6 +1421,26 @@ function AllureStyleReport({
       <Card className="allure-panel">
         <div className="allure-panel-head">
           <div>
+            <h3>曲线对比</h3>
+            <span>展示优先级：FAIL、PASS、WARN、ERROR；黄色连线表示同一 X 轴时间的 Safurisk 与 RiskHub 差异</span>
+          </div>
+        </div>
+        {detailLoading ? (
+          <div className="allure-chart-empty">曲线数据加载中...</div>
+        ) : chartCards.length ? (
+          <div className="allure-chart-grid">
+            {chartCards.map((card) => (
+              <ReportCurveChart key={card.key} card={card} threshold={threshold} compareWindow={compareWindow} />
+            ))}
+          </div>
+        ) : (
+          <div className="allure-chart-empty">当前报告没有可展示的曲线点位。</div>
+        )}
+      </Card>
+
+      <Card className="allure-panel">
+        <div className="allure-panel-head">
+          <div>
             <h3>Test Cases</h3>
             <span>每一行代表一个真实 login 下的一个 symbol 对比结果，多 symbol login 会展示序号标志</span>
           </div>
@@ -1185,7 +1469,7 @@ function AllureStyleReport({
             loading={detailLoading}
             dataSource={caseRows}
             tableLayout="fixed"
-            scroll={{ x: 1450 }}
+            scroll={{ x: 1130 }}
             pagination={tablePagination(caseRows.length, 12)}
             expandable={{
               expandedRowRender: (record: LoginReportRow) => <ReportExpand row={record} />,
@@ -1201,10 +1485,12 @@ function AllureStyleReport({
                 render: (_value: string, row: LoginReportRow) => (
                   <div className="report-login-cell">
                     <strong>{row.login}</strong>
-                    <span>{row.symbol} · {row.position}</span>
+                    <span>{row.symbol} · {row.position} · {row.source}</span>
                   </div>
                 ),
               },
+	              { title: 'Source', dataIndex: 'source', width: 92, ellipsis: true, sorter: textSorter('source') },
+              { title: '分类', dataIndex: 'symbolCategory', width: 74, ellipsis: true, render: (value: string) => value || '-' },
               { title: 'Position', dataIndex: 'position', width: 92, sorter: textSorter('position') },
               {
                 title: 'Symbol 标志',
@@ -1212,17 +1498,6 @@ function AllureStyleReport({
                 width: 108,
                 render: (_value: string, row: LoginReportRow) => <SymbolCaseFlag row={row} meta={loginSymbolMeta.get(row.key)} />,
               },
-              {
-                title: '最大偏差 / X轴时间',
-                dataIndex: 'maxAbsDiff',
-                width: 118,
-                align: 'right' as const,
-                sorter: numberSorter('maxAbsDiff'),
-                render: (_value: number | null, row: LoginReportRow) => <MaxDiffCell row={row} />,
-              },
-              { title: systemValueColumnTitle('Safu'), dataIndex: 'worstSafurisk', width: 88, align: 'right' as const, render: number4Cell },
-              { title: systemValueColumnTitle('RiskHub'), dataIndex: 'worstRiskhub', width: 94, align: 'right' as const, render: number4Cell },
-              { title: 'P95偏差', dataIndex: 'p95AbsDiff', width: 78, align: 'right' as const, sorter: numberSorter('p95AbsDiff'), render: number2Cell },
               { title: '缺失点', dataIndex: 'missingPoints', width: 68, align: 'right' as const, sorter: numberSorter('missingPoints') },
               { title: '覆盖时间', dataIndex: 'coverage', width: 104, ellipsis: true },
               { title: 'URL', dataIndex: 'safuriskUrl', width: 82, render: (_value: string, row: LoginReportRow) => <ReportUrlLinks row={row} /> },
@@ -1272,18 +1547,111 @@ function AllureLegend({ status, label, value }: { status: string; label: string;
   );
 }
 
+function ReportCurveChart({
+  card,
+  threshold,
+  compareWindow,
+}: {
+  card: ReportChartCard;
+  threshold: number;
+  compareWindow: TimeWindow;
+}) {
+  const width = 720;
+  const height = 250;
+  const margin = { top: 22, right: 18, bottom: 34, left: 54 };
+  const plotWidth = width - margin.left - margin.right;
+  const plotHeight = height - margin.top - margin.bottom;
+  const minX = compareWindow.min;
+  const maxX = compareWindow.max;
+  const minY = card.minY;
+  const maxY = card.maxY;
+  const x = (value: number) => margin.left + ((value - minX) / Math.max(1, maxX - minX)) * plotWidth;
+  const y = (value: number) => margin.top + (1 - (value - minY) / Math.max(1, maxY - minY)) * plotHeight;
+  const safuriskLine = card.points.map((point) => `${x(point.time).toFixed(2)},${y(point.safurisk).toFixed(2)}`).join(' ');
+  const riskhubLine = card.points.map((point) => `${x(point.time).toFixed(2)},${y(point.riskhub).toFixed(2)}`).join(' ');
+  const xStartLabel = `${minX}s`;
+  const xEndLabel = compareWindow.maxExclusive ? `<${maxX}s` : `${maxX}s`;
+
+  return (
+    <div className="allure-chart-card">
+      <div className="allure-chart-title">
+        <div>
+          <strong>{card.row.login} / {card.row.symbol}</strong>
+          <span>{card.row.position} · {card.row.source} · {card.row.dateRange}</span>
+        </div>
+        <StatusBadge status={card.row.status} />
+      </div>
+      <svg className="allure-static-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label={`${card.row.login} ${card.row.symbol} 曲线对比`}>
+        <rect x="0" y="0" width={width} height={height} rx="8" fill="#ffffff" />
+        <line x1={margin.left} y1={margin.top} x2={margin.left} y2={height - margin.bottom} stroke="#d8e1df" />
+        <line x1={margin.left} y1={height - margin.bottom} x2={width - margin.right} y2={height - margin.bottom} stroke="#d8e1df" />
+        {[0, 0.25, 0.5, 0.75, 1].map((ratio) => {
+          const gridY = margin.top + ratio * plotHeight;
+          return <line key={`grid-${ratio}`} x1={margin.left} y1={gridY} x2={width - margin.right} y2={gridY} stroke="#edf2f0" strokeDasharray="4 5" />;
+        })}
+        {card.points.map((point, index) => {
+          const xValue = x(point.time);
+          const ySafu = y(point.safurisk);
+          const yRiskhub = y(point.riskhub);
+          return (
+            <g key={`${point.time}-${index}`} opacity={point.overThreshold ? 0.95 : 0.28}>
+              <line
+                x1={xValue}
+                y1={ySafu}
+                x2={xValue}
+                y2={yRiskhub}
+                stroke="#e0ad16"
+                strokeWidth={point.overThreshold ? 2.2 : 1.1}
+                strokeLinecap="round"
+              />
+              {point.overThreshold ? <circle cx={xValue} cy={(ySafu + yRiskhub) / 2} r="3" fill="#e0ad16" /> : null}
+            </g>
+          );
+        })}
+        <polyline points={safuriskLine} fill="none" stroke="#0f8f83" strokeWidth="2.8" strokeLinejoin="round" strokeLinecap="round" />
+        <polyline points={riskhubLine} fill="none" stroke="#2f6fed" strokeWidth="2.8" strokeLinejoin="round" strokeLinecap="round" />
+        {card.points.map((point, index) => (
+          <g key={`dot-${point.time}-${index}`}>
+            <circle cx={x(point.time)} cy={y(point.safurisk)} r="2.8" fill="#0f8f83" />
+            <circle cx={x(point.time)} cy={y(point.riskhub)} r="2.8" fill="#2f6fed" />
+          </g>
+        ))}
+        <text x={margin.left} y={16} fill="#556273" fontSize="11" fontWeight="700">Y {number2Cell(maxY)}</text>
+        <text x={margin.left} y={height - 8} fill="#667386" fontSize="11" fontWeight="700">{xStartLabel}</text>
+        <text x={width - margin.right - 42} y={height - 8} fill="#667386" fontSize="11" fontWeight="700">{xEndLabel}</text>
+        <g transform={`translate(${width - 214}, 13)`}>
+          <circle cx="0" cy="0" r="4" fill="#0f8f83" />
+          <text x="8" y="4" fill="#465368" fontSize="11" fontWeight="700">Safurisk</text>
+          <circle cx="76" cy="0" r="4" fill="#2f6fed" />
+          <text x="84" y="4" fill="#465368" fontSize="11" fontWeight="700">RiskHub</text>
+          <line x1="154" y1="0" x2="174" y2="0" stroke="#e0ad16" strokeWidth="2" />
+          <text x="180" y="4" fill="#465368" fontSize="11" fontWeight="700">Diff</text>
+        </g>
+      </svg>
+      <div className="allure-chart-footer">
+        <span>最大偏差 {number2Cell(card.row.maxAbsDiff)}</span>
+        <span>X轴 {card.row.worstTime || '-'}</span>
+        <span>阈值 {threshold}</span>
+      </div>
+    </div>
+  );
+}
+
 function ReportExpand({ row }: { row: LoginReportRow }) {
   return (
     <div className="basic-report-expand">
       <Info label="Safu URL" value={<ExternalReportLink href={row.safuriskUrl}>Safu Time Decay</ExternalReportLink>} />
       <Info label="RiskHub URL" value={<ExternalReportLink href={row.riskhubUrl}>RiskHub Time Decay</ExternalReportLink>} />
       <Info label="查询日期" value={row.dateRange} />
+      <Info label="Source" value={row.source} />
+      <Info label="Symbol分类" value={row.symbolCategory || '-'} />
       <Info label="Position" value={row.position} />
       <Info label="Safu close数量" value={integerCell(row.safuriskSymbolCloseCount)} />
       <Info label="点位数" value={row.points} />
-      <Info label="最差时间点" value={row.worstTime} />
-      <Info label="Safu最大偏差点Y值" value={number4Cell(row.worstSafurisk)} />
-      <Info label="RiskHub最大偏差点Y值" value={number4Cell(row.worstRiskhub)} />
+      <Info label="最大偏差 / X轴时间" value={`${number2Cell(row.maxAbsDiff)} / ${row.worstTime || '-'}`} />
+      <Info label="Safu Y值" value={number4Cell(row.worstSafurisk)} />
+      <Info label="RiskHub Y值" value={number4Cell(row.worstRiskhub)} />
+      <Info label="P95偏差" value={number2Cell(row.p95AbsDiff)} />
       <Info label="超阈值X轴时间" value={<OverThresholdDetails details={row.overThresholdDetails} />} />
       <Info label="最差 Abs Diff" value={number4Cell(row.worstAbsDiff)} />
       <Info label="提示" value={row.notice || '-'} />
@@ -1351,7 +1719,7 @@ function ExternalReportLink({ href, children }: { href: string; children: ReactN
   );
 }
 
-function targetSourceState(warning: string, targetCount: number): SourceState {
+function targetSourceState(warning: string, targetCount: number, targetSourcePage: string): SourceState {
   if (targetCount > 0 && !warning) {
     return {
       visible: false,
@@ -1364,6 +1732,8 @@ function targetSourceState(warning: string, targetCount: number): SourceState {
   }
 
   const normalized = warning.toLowerCase();
+  const sourceLabel = targetSourcePageLabel(targetSourcePage);
+  const selectionRule = targetSourceSelectionRule(targetSourcePage);
   const isAuthExpired =
     normalized.includes('authentication token has expired') ||
     normalized.includes('token has expired') ||
@@ -1375,8 +1745,8 @@ function targetSourceState(warning: string, targetCount: number): SourceState {
       visible: true,
       alertType: 'error',
       title: 'Safurisk 登录态不可用',
-      description: '当前无法从 Overview 拉取真实 login，Time Decay 对比不会使用模拟账号。',
-      emptyDescription: '等待 Safurisk 有效登录态后，系统会重新按 netLots 降序获取前 30 个真实 login。',
+      description: `当前无法从 ${sourceLabel} 拉取真实 login，Time Decay 对比不会使用模拟账号。`,
+      emptyDescription: `等待 Safurisk 有效登录态后，系统会从 ${sourceLabel} ${selectionRule}。`,
       runDisabledReason: 'Safurisk 登录态不可用，无法获取真实 login。',
     };
   }
@@ -1387,7 +1757,7 @@ function targetSourceState(warning: string, targetCount: number): SourceState {
       alertType: 'warning',
       title: '目标来源暂不可用',
       description: '当前没有解析到可用于 Time Decay 的真实 login。',
-      emptyDescription: '目标来源恢复后会展示 Overview 中 netLots 最大的前 30 个 login。',
+      emptyDescription: `目标来源恢复后会从 ${sourceLabel} ${selectionRule}。`,
       runDisabledReason: '当前没有可运行的真实 login。',
     };
   }
@@ -1397,7 +1767,7 @@ function targetSourceState(warning: string, targetCount: number): SourceState {
     alertType: 'info',
     title: '暂无可用账号',
     description: '当前目标来源没有返回 login。',
-    emptyDescription: '暂无 Safurisk Overview 账号数据。',
+    emptyDescription: `暂无 ${sourceLabel} 账号数据。`,
     runDisabledReason: '当前没有可运行的真实 login。',
   };
 }
@@ -1430,6 +1800,7 @@ function buildComparisonOptions(
     if (!targetId) return [];
 
     const liveTarget = targetById.get(targetId) || {};
+    if (targetNoTradeSymbol(liveTarget, target)) return [];
     const info = targetOptionInfo(liveTarget, target);
     const notice = targetNotice(liveTarget, target);
     const status = correctedTargetStatus(
@@ -1527,8 +1898,10 @@ function selectRunIdForTarget(runs: MonitorRun[], targetId: string, preferredRun
 }
 
 function firstRunTargetId(run: MonitorRun | null) {
-  const firstTarget = arrayFrom((run?.summary as Record<string, unknown> | undefined)?.targets)[0];
-  return firstTarget?.target_id ? String(firstTarget.target_id) : null;
+  const target = arrayFrom((run?.summary as Record<string, unknown> | undefined)?.targets).find(
+    (item) => !targetNoTradeSymbol(item),
+  );
+  return target?.target_id ? String(target.target_id) : null;
 }
 
 function upsertRun(runs: MonitorRun[], run: MonitorRun) {
@@ -1568,6 +1941,75 @@ function buildPointRows(points: ComparisonDetail[], threshold: number): PointRow
     .sort((left, right) => Number(left.time || 0) - Number(right.time || 0));
 }
 
+function buildReportChartCards(
+  rows: LoginReportRow[],
+  details: ComparisonDetail[],
+  window: TimeWindow,
+  threshold: number,
+): ReportChartCard[] {
+  if (!rows.length || !details.length) return [];
+  const detailsByTarget = new Map<string, ComparisonDetail[]>();
+  for (const detail of details) {
+    const timeValue = numberOrNull(detail.time_value);
+    const safurisk = numberOrNull(detail.left_value);
+    const riskhub = numberOrNull(detail.right_value);
+    if (timeValue === null || safurisk === null || riskhub === null || !timeInWindow(timeValue, window)) {
+      continue;
+    }
+    const items = detailsByTarget.get(detail.target_id) || [];
+    items.push(detail);
+    detailsByTarget.set(detail.target_id, items);
+  }
+
+  const sortedRows = [...rows].sort(compareReportChartRows);
+  const cards: ReportChartCard[] = [];
+  for (const row of sortedRows) {
+    if (cards.length >= 3) break;
+    const targetDetails = detailsByTarget.get(row.targetId) || [];
+    const points = targetDetails
+      .map((detail) => {
+        const time = numberOrNull(detail.time_value);
+        const safurisk = numberOrNull(detail.left_value);
+        const riskhub = numberOrNull(detail.right_value);
+        if (time === null || safurisk === null || riskhub === null) return null;
+        const absDiff = numberOrNull(detail.abs_diff) ?? Math.abs(safurisk - riskhub);
+        return {
+          time,
+          safurisk,
+          riskhub,
+          absDiff,
+          overThreshold: absDiff >= threshold,
+        };
+      })
+      .filter((point): point is ReportChartPoint => Boolean(point))
+      .sort((left, right) => left.time - right.time);
+    if (points.length < 2) continue;
+    const values = points.flatMap((point) => [point.safurisk, point.riskhub]);
+    const minValue = Math.min(...values);
+    const maxValue = Math.max(...values);
+    const padding = Math.max((maxValue - minValue) * 0.12, Math.abs(maxValue || minValue) * 0.02, 1);
+    cards.push({
+      key: row.key,
+      row,
+      points,
+      minY: minValue - padding,
+      maxY: maxValue + padding,
+    });
+  }
+  return cards;
+}
+
+function compareReportChartRows(left: LoginReportRow, right: LoginReportRow) {
+  const statusOrder: Record<string, number> = { FAIL: 0, PASS: 1, WARN: 2, ERROR: 3, UNKNOWN: 4 };
+  const leftStatus = statusOrder[String(left.status || 'UNKNOWN').toUpperCase()] ?? 4;
+  const rightStatus = statusOrder[String(right.status || 'UNKNOWN').toUpperCase()] ?? 4;
+  if (leftStatus !== rightStatus) return leftStatus - rightStatus;
+  const leftDiff = left.maxAbsDiff ?? Number.NEGATIVE_INFINITY;
+  const rightDiff = right.maxAbsDiff ?? Number.NEGATIVE_INFINITY;
+  if (leftDiff !== rightDiff) return rightDiff - leftDiff;
+  return left.login.localeCompare(right.login) || left.symbol.localeCompare(right.symbol);
+}
+
 function buildAllXYPointRows(
   details: ComparisonDetail[],
   reportRows: LoginReportRow[],
@@ -1576,7 +2018,7 @@ function buildAllXYPointRows(
 ): XYDetailExportRow[] {
   const reportRowByTarget = new Map(reportRows.map((row) => [row.targetId, row]));
   return details
-    .filter((detail) => detail.time_value !== null && timeInWindow(detail.time_value, window))
+    .filter((detail) => detail.time_value !== null && timeInWindow(detail.time_value, window) && reportRowByTarget.has(detail.target_id))
     .map((detail, index) => {
       const reportRow = reportRowByTarget.get(detail.target_id);
       return {
@@ -1584,6 +2026,7 @@ function buildAllXYPointRows(
         target_id: detail.target_id,
         login: reportRow?.login || '-',
         symbol: reportRow?.symbol || '-',
+        source: reportRow?.source || '-',
         position: reportRow?.position || '-',
         safuriskMt: reportRow?.safuriskMt || '-',
         riskhubServerId: reportRow?.riskhubServerId || '-',
@@ -1629,6 +2072,8 @@ function targetConditions(
   const summaryConditions = asRecord(summary?.search_conditions);
   const dimensions = asRecord(target?.dimensions);
   const summaryDimensions = asRecord(summary?.dimensions);
+  const targetOverviewRow = asRecord(target?.overview_row);
+  const summaryOverviewRow = asRecord(summary?.overview_row);
   const login = conditions.login ?? summaryConditions.login ?? target?.login ?? summary?.login ?? dimensions.login ?? summaryDimensions.login ?? '-';
   const symbol = conditions.symbol ?? summaryConditions.symbol ?? target?.symbol ?? summary?.symbol ?? dimensions.symbol ?? summaryDimensions.symbol ?? '-';
   const position =
@@ -1655,12 +2100,27 @@ function targetConditions(
     dimensions.riskhub_server_id ??
     summaryDimensions.riskhub_server_id ??
     '-';
+  const source =
+    summaryDimensions.overview_source ??
+    dimensions.overview_source ??
+    summary?.overview_source ??
+    target?.overview_source ??
+    summaryOverviewRow.source ??
+    targetOverviewRow.source ??
+    summaryDimensions.source ??
+    dimensions.source ??
+    summary?.source ??
+    target?.source ??
+    summaryDimensions.overview_source_filter ??
+    dimensions.overview_source_filter ??
+    '-';
   const startDate = conditions.start_date ?? summaryConditions.start_date ?? target?.start_date ?? summary?.start_date ?? dimensions.start_date ?? summaryDimensions.start_date ?? '-';
   const endDate = conditions.end_date ?? summaryConditions.end_date ?? target?.end_date ?? summary?.end_date ?? dimensions.end_date ?? summaryDimensions.end_date ?? '-';
 
   return {
     login: String(login || '-'),
     symbol: displaySymbol(symbol),
+    source: timeDecayDisplaySource(source, safuriskMt),
     position: String(position || '-'),
     safuriskMt: String(safuriskMt || '-'),
     riskhubServerId: String(riskhubServerId || '-'),
@@ -1708,12 +2168,13 @@ function buildLoginReportRows(
       if (info.position !== positionMode) return [];
       const dimensions = { ...asRecord(target.dimensions), ...asRecord(summary.dimensions) };
       const conditions = { ...asRecord(target.search_conditions), ...asRecord(summary.search_conditions) };
-      const login = firstText(conditions.login, summary.login, target.login, dimensions.login);
-      if (!login || login === '-') return [];
       const notice = targetNotice(target, summary, dimensions);
       const noTradeSymbol = targetNoTradeSymbol(target, summary, dimensions);
+      if (noTradeSymbol) return [];
       const symbolUnavailable = targetSymbolUnavailable(target, summary, dimensions) || isSymbolUnavailableNotice(notice);
       const comparisonSkipped = Boolean(notice) || noTradeSymbol || symbolUnavailable;
+      const login = firstText(conditions.login, summary.login, target.login, dimensions.login);
+      if ((!login || login === '-') && !comparisonSkipped) return [];
 
       const targetDetails = (detailsByTarget.get(targetId) || []).sort(
         (left, right) => Number(left.time_value || 0) - Number(right.time_value || 0),
@@ -1751,6 +2212,8 @@ function buildLoginReportRows(
         : abnormalPoints;
       const points = absDiffs.length || integerValue(summary.compared_points) || integerValue(summary.common_points);
       const sourceRank = numberOrNull(dimensions.source_rank ?? summary.source_rank ?? target.source_rank);
+      const source = timeDecayTargetSource(target, summary, run);
+      const symbolCategory = firstText(dimensions.symbol_category, summary.symbol_category, target.symbol_category);
       const safuriskMt = firstText(conditions.safurisk_mt, summary.safurisk_mt, target.safurisk_mt, dimensions.safurisk_mt);
       const riskhubServerId = firstText(
         conditions.riskhub_server_id,
@@ -1770,9 +2233,8 @@ function buildLoginReportRows(
         target.riskhub_action,
         dimensions.riskhub_action,
       );
-	      const symbol = noTradeSymbol
-	        ? '-'
-	        : displaySymbol(firstText(info.symbol, conditions.symbol, summary.symbol, target.symbol, dimensions.symbol));
+	      const rawSymbol = firstText(info.symbol, conditions.symbol, summary.symbol, target.symbol, dimensions.symbol);
+	      const symbol = noTradeSymbol && rawSymbol === NO_TRADE_SYMBOL_PLACEHOLDER ? '-' : displaySymbol(rawSymbol);
 	      const position = firstText(
 	        conditions.position_label,
 	        summary.position_label,
@@ -1791,8 +2253,10 @@ function buildLoginReportRows(
 	        login,
 	        symbol,
 	        status,
-	        position,
-	        sourceRank,
+		        position,
+		        source,
+		        symbolCategory,
+		        sourceRank,
 	        netLots: numberOrNull(dimensions.net_lots ?? summary.net_lots ?? target.net_lots),
 	        selectedSymbolCloseCount: numberOrNull(
 	          summary.selected_symbol_close_count ??
@@ -2234,7 +2698,7 @@ function positiveInteger(value: unknown) {
 function resolvedTargetLimit(mode: string, customValue: number | null) {
   const value = mode === 'custom' ? customValue : Number(mode);
   if (value === null) return null;
-  return Number.isInteger(value) && value >= 1 && value <= 100 ? value : null;
+  return Number.isInteger(value) && value >= 1 && value <= 500 ? value : null;
 }
 
 function resolvedTargetOffset(value: number | null) {
@@ -2400,7 +2864,93 @@ function timeDecayDataSourceLabel(run: MonitorRun) {
   const limit = positiveInteger(targetResolution.target_limit) ?? 30;
   const offset = Number(targetResolution.target_offset ?? 0);
   const source = optionalText(targetResolution.overview_source);
-  return `Safurisk Watch List ${offset > 0 ? `跳过前 ${offset} · ` : ''}取 ${limit}${source ? ` · ${source}` : ''}`;
+  const symbolCategory = symbolCategoryLabel(optionalText(targetResolution.overview_symbol_category));
+  const overviewSymbols = Array.isArray(targetResolution.overview_symbols)
+    ? targetResolution.overview_symbols.filter((item) => optionalText(item))
+    : [];
+  const page = targetSourcePageLabel(optionalText(targetResolution.target_source_page) || 'trade-reports');
+  const limitText = symbolCategory ? `Symbol ${limit}` : `取 ${limit}`;
+  return `${page} ${offset > 0 ? `跳过前 ${offset} · ` : ''}${limitText}${source ? ` · ${source}` : ''}${
+    symbolCategory ? ` · ${symbolCategory}` : ''
+  }${
+    overviewSymbols.length ? ` · Symbol ${overviewSymbols.length}` : ''
+  }`;
+}
+
+function symbolCategoryLabel(value: string) {
+  if (!value || value === 'none') return '';
+  if (value === 'all-categories') return '全部分类';
+  const count = OVERVIEW_SYMBOL_CATEGORY_COUNTS[value];
+  return count ? `${value}（${count}）` : value;
+}
+
+function timeDecayTargetSource(
+  target: Record<string, unknown>,
+  summary: Record<string, unknown>,
+  run: MonitorRun,
+) {
+  const dimensions = { ...asRecord(target.dimensions), ...asRecord(summary.dimensions) };
+  const overviewRow = { ...asRecord(target.overview_row), ...asRecord(summary.overview_row) };
+  const targetResolution = asRecord(asRecord(run.summary).target_resolution);
+  const safuriskMt =
+    dimensions.safurisk_mt ??
+    summary.safurisk_mt ??
+    target.safurisk_mt ??
+    asRecord(target.search_conditions).safurisk_mt ??
+    asRecord(summary.search_conditions).safurisk_mt;
+  const source = firstText(
+    dimensions.overview_source,
+    summary.overview_source,
+    target.overview_source,
+    overviewRow.source,
+    dimensions.source,
+    summary.source,
+    target.source,
+    dimensions.overview_source_filter,
+    targetResolution.overview_source,
+    sourceFromSafuriskMt(safuriskMt),
+  );
+  return timeDecayDisplaySource(source, safuriskMt);
+}
+
+function timeDecayDisplaySource(source: unknown, safuriskMt: unknown) {
+  const canonical = canonicalSafuSource(source);
+  return canonical || sourceFromSafuriskMt(safuriskMt) || '-';
+}
+
+function canonicalSafuSource(value: unknown) {
+  const text = optionalText(value);
+  const normalized = text.replace(/[^a-z0-9]/gi, '').toUpperCase();
+  if (normalized === 'MT4LIVE' || normalized === 'MT4') return 'MT4Live';
+  if (normalized === 'MT5LIVE' || normalized === 'MT5') return 'MT5Live';
+  return '';
+}
+
+function sourceFromSafuriskMt(value: unknown) {
+  const text = optionalText(value);
+  if (text === '41' || text === '43' || text === '45') return 'MT4Live';
+  if (text === '51' || text === '53' || text === '55') return 'MT5Live';
+  return '';
+}
+
+function targetSourcePageLabel(value: string) {
+  if (value === 'trade-reports') return 'Safurisk Trade Reports';
+  if (value === 'overview') return 'Safurisk Overview';
+  if (value === 'client-financials') return 'Safurisk Client Financials';
+  return 'Safurisk Watch List';
+}
+
+function targetSourceSelectionRule(value: string) {
+  if (value === 'trade-reports') return '按 Symbol 覆盖取数';
+  if (value === 'overview') return '按 netLots 倒序取数';
+  if (value === 'client-financials') return '按导出列表顺序取数';
+  return '按页面列表顺序取数';
+}
+
+function targetSourceDedupeRule(value: string) {
+  if (value === 'trade-reports') return 'symbol 唯一';
+  if (value === 'client-financials') return 'login + source 唯一';
+  return 'login 唯一';
 }
 
 function passRateEligibleTotal(counts: ReturnType<typeof statusCounts>) {
@@ -2478,7 +3028,7 @@ function markdownCell(value: string) {
 type ExcelCellInput = {
   value: unknown;
   href?: string;
-  style?: 'Title' | 'Section' | 'Header' | 'Pass' | 'Warn' | 'Fail' | 'Error';
+  style?: 'Title' | 'Section' | 'Header' | 'Pass' | 'Warn' | 'Fail' | 'Error' | 'OverThresholdA' | 'OverThresholdB' | 'OverThresholdC';
 };
 
 type XlsxSheet = {
@@ -2516,12 +3066,12 @@ function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginRe
     'Rank',
     'Login',
     'Symbol',
+    'Source',
     '状态',
     'Position',
     'Net Lots',
     'Safu close数量',
     'Safurisk MT',
-	    'RiskHub Server',
 	    'Safu URL',
 	    'RiskHub URL',
 	    '日期范围',
@@ -2551,12 +3101,12 @@ function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginRe
 	        index + 1,
 	        row.login,
 	        row.symbol,
+	        row.source,
 	        { value: row.status, style: statusExcelStyle(row.status) },
 	        row.position,
 	        numberText(row.netLots),
 	        row.safuriskSymbolCloseCount ?? '-',
 	        row.safuriskMt,
-	        row.riskhubServerId,
 	        { value: 'Safu', href: row.safuriskUrl },
 	        { value: 'RiskHub', href: row.riskhubUrl },
 	        row.dateRange,
@@ -2586,6 +3136,14 @@ function buildExcelReportXlsx(report: TestReport, run: MonitorRun, rows: LoginRe
 	}
 
 function buildXYDetailsXlsx(run: MonitorRun, report: TestReport | null, rows: XYDetailExportRow[]) {
+  const overThresholdStyleByLogin = new Map<string, ExcelCellInput['style']>();
+  const overThresholdStyles: Array<ExcelCellInput['style']> = ['OverThresholdA', 'OverThresholdB', 'OverThresholdC'];
+  let overThresholdLoginIndex = 0;
+  for (const row of rows) {
+    if (!isXYOverThreshold(row, report?.threshold ?? 40) || overThresholdStyleByLogin.has(row.login)) continue;
+    overThresholdStyleByLogin.set(row.login, overThresholdStyles[overThresholdLoginIndex % overThresholdStyles.length]);
+    overThresholdLoginIndex += 1;
+  }
   const counts = rows.reduce(
     (result, row) => {
       const status = String(row.status || 'UNKNOWN').toUpperCase();
@@ -2615,9 +3173,9 @@ function buildXYDetailsXlsx(run: MonitorRun, report: TestReport | null, rows: XY
     [
       { value: 'Login', style: 'Header' },
       { value: 'Symbol', style: 'Header' },
+      { value: 'Source', style: 'Header' },
       { value: 'Position', style: 'Header' },
       { value: 'Safurisk MT', style: 'Header' },
-      { value: 'RiskHub Server', style: 'Header' },
       { value: '日期范围', style: 'Header' },
       { value: 'X(time)', style: 'Header' },
       { value: 'Safurisk Y', style: 'Header' },
@@ -2628,22 +3186,25 @@ function buildXYDetailsXlsx(run: MonitorRun, report: TestReport | null, rows: XY
       { value: 'Flags', style: 'Header' },
       { value: 'Target ID', style: 'Header' },
     ],
-    ...rows.map((row) => [
-      row.login,
-      row.symbol,
-      row.position,
-      row.safuriskMt,
-      row.riskhubServerId,
-      row.dateRange,
-      row.x,
-      row.safurisk_y ?? '-',
-      row.riskhub_y ?? '-',
-      row.diff ?? '-',
-      row.abs_diff ?? '-',
-      { value: row.status, style: statusExcelStyle(row.status) },
-      flagText(row.flags),
-      row.target_id,
-    ]),
+    ...rows.map((row) => {
+      const rowStyle = isXYOverThreshold(row, report?.threshold ?? 40) ? overThresholdStyleByLogin.get(row.login) : undefined;
+      return [
+        excelStyled(row.login, rowStyle),
+        excelStyled(row.symbol, rowStyle),
+        excelStyled(row.source, rowStyle),
+        excelStyled(row.position, rowStyle),
+        excelStyled(row.safuriskMt, rowStyle),
+        excelStyled(row.dateRange, rowStyle),
+        excelStyled(row.x, rowStyle),
+        excelStyled(row.safurisk_y ?? '-', rowStyle),
+        excelStyled(row.riskhub_y ?? '-', rowStyle),
+        excelStyled(row.diff ?? '-', rowStyle),
+        excelStyled(row.abs_diff ?? '-', rowStyle),
+        { value: row.status, style: rowStyle || statusExcelStyle(row.status) },
+        excelStyled(flagText(row.flags), rowStyle),
+        excelStyled(row.target_id, rowStyle),
+      ];
+    }),
   ];
 
   return buildXlsxArchive([
@@ -2656,12 +3217,38 @@ function timeDecayXYDetailFilename(positionMode: TimeDecayPositionMode, run: Mon
   return `time-decay-${timeDecayReportPositionFilenamePart(positionMode)}-xy-detail-${safeFilename(run.id)}.xlsx`;
 }
 
+function timeDecayJsonFilename(
+  system: string,
+  positionMode: TimeDecayPositionMode,
+  run: MonitorRun,
+  conditions: ReturnType<typeof targetConditions>,
+) {
+  const systemPart = system.toLowerCase() === 'safu' ? 'safu-json' : 'riskhub-json';
+  return [
+    'time-decay',
+    timeDecayReportPositionFilenamePart(positionMode),
+    systemPart,
+    safeFilename(conditions.login),
+    safeFilename(conditions.symbol),
+    safeFilename(run.id),
+  ].join('-') + '.json';
+}
+
 function uniqueXYLogins(rows: XYDetailExportRow[]) {
   return new Set(rows.map((row) => row.login).filter((value) => value && value !== '-')).size;
 }
 
 function uniqueXYTargets(rows: XYDetailExportRow[]) {
   return new Set(rows.map((row) => row.target_id).filter(Boolean)).size;
+}
+
+function isXYOverThreshold(row: XYDetailExportRow, threshold: number) {
+  const value = numberOrNull(row.abs_diff);
+  return value !== null && value > threshold;
+}
+
+function excelStyled(value: unknown, style?: ExcelCellInput['style']): ExcelCellInput | unknown {
+  return style ? { value, style } : value;
 }
 
 function buildReadableReportSheetRows(
@@ -2711,6 +3298,7 @@ function buildReadableReportSheetRows(
     [
       { value: 'Login', style: 'Header' },
       { value: 'Symbol', style: 'Header' },
+      { value: 'Source', style: 'Header' },
       { value: 'Position', style: 'Header' },
       { value: '状态', style: 'Header' },
       { value: 'Safu close数量', style: 'Header' },
@@ -2728,6 +3316,7 @@ function buildReadableReportSheetRows(
         ? topRows.map((row) => [
           row.login,
           row.symbol,
+          row.source,
           row.position,
           { value: row.status, style: statusExcelStyle(row.status) },
           row.safuriskSymbolCloseCount ?? '-',
@@ -2741,7 +3330,7 @@ function buildReadableReportSheetRows(
           row.conclusion,
           row.notice || '-',
         ])
-      : [['-', '-', '无优先关注账号', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-']]),
+      : [['-', '-', '-', '无优先关注账号', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-']]),
   ];
 }
 
@@ -2951,6 +3540,9 @@ function xlsxStyleIndex(cell: ExcelCellInput) {
   if (cell.style === 'Warn') return 5;
   if (cell.style === 'Fail' || cell.style === 'Error') return 6;
   if (cell.href) return 7;
+  if (cell.style === 'OverThresholdA') return 8;
+  if (cell.style === 'OverThresholdB') return 9;
+  if (cell.style === 'OverThresholdC') return 10;
   return 0;
 }
 
@@ -2983,15 +3575,18 @@ function buildXlsxStylesXml() {
     '<font><b/><sz val="11"/><name val="Arial"/><color rgb="FFA4262C"/></font>',
     '<font><u/><sz val="11"/><name val="Arial"/><color rgb="FF1A5FB4"/></font>',
     '</fonts>',
-    '<fills count="4">',
+    '<fills count="7">',
     '<fill><patternFill patternType="none"/></fill>',
     '<fill><patternFill patternType="gray125"/></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FFEAF4F2"/><bgColor indexed="64"/></patternFill></fill>',
     '<fill><patternFill patternType="solid"><fgColor rgb="FFF4F8F7"/><bgColor indexed="64"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFFF2CC"/><bgColor indexed="64"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFEAF2FF"/><bgColor indexed="64"/></patternFill></fill>',
+    '<fill><patternFill patternType="solid"><fgColor rgb="FFFCE8F3"/><bgColor indexed="64"/></patternFill></fill>',
     '</fills>',
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>',
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>',
-    '<cellXfs count="8">',
+    '<cellXfs count="11">',
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"><alignment vertical="center"/></xf>',
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0"><alignment vertical="center"/></xf>',
     '<xf numFmtId="0" fontId="2" fillId="3" borderId="0" xfId="0"><alignment vertical="center"/></xf>',
@@ -3000,6 +3595,9 @@ function buildXlsxStylesXml() {
     '<xf numFmtId="0" fontId="5" fillId="0" borderId="0" xfId="0"><alignment vertical="center"/></xf>',
     '<xf numFmtId="0" fontId="6" fillId="0" borderId="0" xfId="0"><alignment vertical="center"/></xf>',
     '<xf numFmtId="0" fontId="7" fillId="0" borderId="0" xfId="0"><alignment vertical="center"/></xf>',
+    '<xf numFmtId="0" fontId="0" fillId="4" borderId="0" xfId="0"><alignment vertical="center"/></xf>',
+    '<xf numFmtId="0" fontId="0" fillId="5" borderId="0" xfId="0"><alignment vertical="center"/></xf>',
+    '<xf numFmtId="0" fontId="0" fillId="6" borderId="0" xfId="0"><alignment vertical="center"/></xf>',
     '</cellXfs>',
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>',
     '</styleSheet>',
@@ -3408,29 +4006,25 @@ function buildStaticAntTestCasesTable(rows: LoginReportRow[]) {
               <table style="table-layout: fixed; width: 100%;" data-static-paginated-table="time-decay-cases" data-page-size="12">
                 <colgroup>
                   <col style="width: 86px" />
-                  <col style="width: 142px" />
-                  <col style="width: 88px" />
-                  <col style="width: 102px" />
-                  <col style="width: 116px" />
-                  <col style="width: 84px" />
-                  <col style="width: 92px" />
-                  <col style="width: 76px" />
-                  <col style="width: 64px" />
-                  <col style="width: 100px" />
-                  <col style="width: 78px" />
+	                  <col style="width: 160px" />
+	                  <col style="width: 92px" />
+	                  <col style="width: 74px" />
+	                  <col style="width: 88px" />
+                  <col style="width: 110px" />
+                  <col style="width: 72px" />
+                  <col style="width: 110px" />
+                  <col style="width: 82px" />
+                  <col style="width: 170px" />
                   <col style="width: 150px" />
-                  <col style="width: 120px" />
                 </colgroup>
                 <thead class="ant-table-thead">
                   <tr>
                     <th class="ant-table-cell" scope="col">测试结果</th>
-                    <th class="ant-table-cell" scope="col">Login / Symbol</th>
-                    <th class="ant-table-cell" scope="col">Position</th>
+	                    <th class="ant-table-cell" scope="col">Login / Symbol</th>
+	                    <th class="ant-table-cell" scope="col">Source</th>
+	                    <th class="ant-table-cell" scope="col">分类</th>
+	                    <th class="ant-table-cell" scope="col">Position</th>
                     <th class="ant-table-cell" scope="col">Symbol 标志</th>
-                    <th class="ant-table-cell" scope="col" style="text-align: right;">最大偏差 / X轴时间</th>
-                    <th class="ant-table-cell" scope="col" style="text-align: right;">${escapeHtml(systemValueLabel('Safu', position))}</th>
-                    <th class="ant-table-cell" scope="col" style="text-align: right;">${escapeHtml(systemValueLabel('RiskHub', position))}</th>
-                    <th class="ant-table-cell" scope="col" style="text-align: right;">P95偏差</th>
                     <th class="ant-table-cell" scope="col" style="text-align: right;">缺失点</th>
                     <th class="ant-table-cell" scope="col">覆盖时间</th>
                     <th class="ant-table-cell" scope="col">URL</th>
@@ -3452,20 +4046,16 @@ function buildStaticAntTestCasesTable(rows: LoginReportRow[]) {
 }
 
 function staticAntCaseRow(row: LoginReportRow, meta?: LoginSymbolMeta) {
-  const detailRow = row.overThresholdDetails.length
-    ? `<tr class="ant-table-expanded-row static-threshold-expand-row">
-        <td class="ant-table-cell" colspan="13">${staticThresholdDetails(row)}</td>
-      </tr>`
-    : '';
+  const detailRow = `<tr class="ant-table-expanded-row static-threshold-expand-row">
+    <td class="ant-table-cell" colspan="11">${staticThresholdDetails(row)}</td>
+  </tr>`;
   return `<tr class="ant-table-row ant-table-row-level-0" data-row-key="${escapeAttribute(row.key)}">
     <td class="ant-table-cell">${staticStatus(row.status)}</td>
-    <td class="ant-table-cell"><div class="report-login-cell"><strong>${escapeHtml(row.login)}</strong><span>${escapeHtml(row.symbol)} · ${escapeHtml(row.position)}</span></div></td>
+    <td class="ant-table-cell"><div class="report-login-cell"><strong>${escapeHtml(row.login)}</strong><span>${escapeHtml(row.symbol)} · ${escapeHtml(row.position)} · ${escapeHtml(row.source)}</span></div></td>
+    <td class="ant-table-cell">${escapeHtml(row.source)}</td>
+    <td class="ant-table-cell">${escapeHtml(row.symbolCategory || '-')}</td>
     <td class="ant-table-cell">${escapeHtml(row.position)}</td>
     <td class="ant-table-cell">${staticSymbolFlag(row, meta)}</td>
-    <td class="ant-table-cell" style="text-align: right;">${staticMaxDiffCell(row)}</td>
-    <td class="ant-table-cell" style="text-align: right;">${escapeHtml(number4Cell(row.worstSafurisk))}</td>
-    <td class="ant-table-cell" style="text-align: right;">${escapeHtml(number4Cell(row.worstRiskhub))}</td>
-    <td class="ant-table-cell" style="text-align: right;">${escapeHtml(number2Cell(row.p95AbsDiff))}</td>
     <td class="ant-table-cell" style="text-align: right;">${escapeHtml(row.missingPoints)}</td>
     <td class="ant-table-cell">${escapeHtml(row.coverage)}</td>
     <td class="ant-table-cell">${staticUrlLinks(row)}</td>
@@ -3590,10 +4180,12 @@ function staticMaxDiffCell(row: LoginReportRow) {
 }
 
 function staticThresholdDetails(row: LoginReportRow) {
-  if (!row.overThresholdDetails.length) return '-';
   return `<details class="static-threshold-details">
-    <summary>超阈值 ${escapeHtml(row.overThresholdDetails.length)} 个</summary>
-    <div>${row.overThresholdDetails.map((item) => `<p>${escapeHtml(item)}</p>`).join('')}</div>
+    <summary>超阈值 ${escapeHtml(row.overThresholdDetails.length)} 个 · 最大偏差 ${escapeHtml(number2Cell(row.maxAbsDiff))} · X轴 ${escapeHtml(row.worstTime || '-')}</summary>
+    <div>
+      <p>Safu Y值：${escapeHtml(number4Cell(row.worstSafurisk))}；RiskHub Y值：${escapeHtml(number4Cell(row.worstRiskhub))}；P95偏差：${escapeHtml(number2Cell(row.p95AbsDiff))}</p>
+      ${row.overThresholdDetails.length ? row.overThresholdDetails.map((item) => `<p>${escapeHtml(item)}</p>`).join('') : '<p>暂无超阈值明细。</p>'}
+    </div>
   </details>`;
 }
 
@@ -3618,7 +4210,8 @@ function staticFailureCards(rows: LoginReportRow[]) {
 function staticCaseRow(row: LoginReportRow, meta?: LoginSymbolMeta) {
   return `<tr>
     <td>${staticStatus(row.status)}</td>
-    <td><div class="report-login-cell"><strong>${escapeHtml(row.login)}</strong><span>${escapeHtml(row.symbol)} · ${escapeHtml(row.position)}</span></div></td>
+    <td><div class="report-login-cell"><strong>${escapeHtml(row.login)}</strong><span>${escapeHtml(row.symbol)} · ${escapeHtml(row.position)} · ${escapeHtml(row.source)}</span></div></td>
+    <td>${escapeHtml(row.source)}</td>
     <td>${escapeHtml(row.position)}</td>
     <td>${staticSymbolFlag(row, meta)}</td>
     <td class="num">${staticMaxDiffCell(row)}</td>
