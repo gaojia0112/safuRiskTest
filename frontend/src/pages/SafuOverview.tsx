@@ -1,0 +1,540 @@
+import { Alert, App, Button, Card, Col, InputNumber, Row, Select, Space, Table, Typography } from 'antd';
+import { BarChart3, Database, ExternalLink, GitCompareArrows, PlayCircle, Radar, RotateCcw, Save, ShieldCheck, ShieldX, Wifi } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../api/client';
+import type { SafuOverviewDiff, SafuOverviewMetrics, SafuOverviewRow, SafuOverviewRun } from '../api/types';
+import { StatusBadge } from '../components/StatusBadge';
+import { downloadFileFromUrl } from '../utils/download';
+
+const STORAGE_KEY = 'safu-overview:last-run';
+const DEFAULT_GROUP_BY = ['coreSym', 'source'];
+
+type SafuOverviewView = 'overview' | 'report';
+
+export default function SafuOverview({ view = 'overview' }: { view?: SafuOverviewView }) {
+  const { message } = App.useApp();
+  const [result, setResult] = useState<SafuOverviewRun | null>(() => loadStoredResult());
+  const [loading, setLoading] = useState(false);
+  const [savingReport, setSavingReport] = useState(false);
+  const [timeoutSeconds, setTimeoutSeconds] = useState(25);
+  const [sourceFilter, setSourceFilter] = useState('ALL');
+  const [groupBy, setGroupBy] = useState<string[]>(DEFAULT_GROUP_BY);
+  const failedRows = useMemo(() => result?.rows.filter((row) => row.result !== 'PASS') ?? [], [result]);
+
+  const run = async () => {
+    setLoading(true);
+    try {
+      const next = await api.runSafuOverview(timeoutSeconds, sourceFilter, groupBy);
+      setResult(next);
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      if (next.status === 'PASS') {
+        message.success('Safu Overview 对比通过');
+      } else if (next.status === 'ERROR') {
+        message.error(next.message || 'Safu Overview 未解析到 WebSocket 指标数据');
+      } else {
+        message.error(`Safu Overview 对比失败：${next.fail_rows} 个 symbol 异常`);
+      }
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : 'Safu Overview 执行失败');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const clearResult = () => {
+    setResult(null);
+    sessionStorage.removeItem(STORAGE_KEY);
+  };
+
+  const saveReport = async () => {
+    if (!result) return;
+    setSavingReport(true);
+    try {
+      const filename = `safu-overview-report-${result.run_id}.html`;
+      const saved = await api.saveSafuOverviewReport(result);
+      const next = { ...result, ...saved };
+      setResult(next);
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      downloadFileFromUrl(saved.download_url, filename);
+      message.success('Safu Overview 报告已保存到本地');
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '保存本地报告失败');
+    } finally {
+      setSavingReport(false);
+    }
+  };
+
+  if (view === 'report') {
+    return (
+      <Space direction="vertical" size={18} className="page">
+        <div className="page-heading">
+          <div>
+            <div className="page-kicker">
+              <BarChart3 size={14} />
+              Report
+            </div>
+            <Typography.Title level={2}>Safu Overview 报告</Typography.Title>
+            <Typography.Text type="secondary">Safu Overview WebSocket 与 MT5 持仓库按 Symbol 聚合的最近一次校验结果。</Typography.Text>
+          </div>
+          <div className="page-actions">
+            <Button type="primary" icon={<Save size={16} />} onClick={saveReport} loading={savingReport} disabled={!result}>
+              保存本地报告
+            </Button>
+            {result?.local_report_url ? (
+              <Button icon={<ExternalLink size={16} />} href={result.local_report_url} target="_blank">
+                打开本地报告
+              </Button>
+            ) : null}
+            <Link to="/safu-overview">
+              <Button icon={<GitCompareArrows size={16} />}>返回对比执行</Button>
+            </Link>
+          </div>
+        </div>
+
+        {result ? (
+          <SafuOverviewReport result={result} failedRows={failedRows} />
+        ) : (
+          <Card className="data-card">
+            <div className="empty-state">
+              <Radar size={24} />
+              <strong>暂无对比结果</strong>
+              <span>先执行 Safu Overview 对比，完成后可在这里查看和保存报告。</span>
+              <Link to="/safu-overview">
+                <Button type="primary" icon={<PlayCircle size={16} />}>
+                  去执行对比
+                </Button>
+              </Link>
+            </div>
+          </Card>
+        )}
+      </Space>
+    );
+  }
+
+  return (
+    <Space direction="vertical" size={18} className="page">
+      <div className="page-heading">
+        <div>
+          <div className="page-kicker">
+            <Wifi size={14} />
+            WebSocket VS DB
+          </div>
+          <Typography.Title level={2}>Safu Overview</Typography.Title>
+          <Typography.Text type="secondary">
+            访问 Safu Overview，解析 WebSocket 返回数据，按 Symbol 聚合 NET LOTS、LONG LOTS、SHORT LOTS、NET VOLUME、COMPANY P&amp;L，并与 MT5 持仓库对比。
+          </Typography.Text>
+        </div>
+        <div className="page-actions">
+          {result ? (
+            <Link to="/safu-overview/report">
+              <Button icon={<BarChart3 size={16} />}>查看报告</Button>
+            </Link>
+          ) : null}
+          <Button icon={<RotateCcw size={16} />} onClick={clearResult} disabled={loading || !result}>
+            清空结果
+          </Button>
+          <Button type="primary" icon={<PlayCircle size={16} />} onClick={run} loading={loading}>
+            立即运行
+          </Button>
+        </div>
+      </div>
+
+      <Card className="data-card">
+        <div className="data-card-header">
+          <div>
+            <h3>对比范围</h3>
+            <span>固定访问测试环境 Overview；查询维度可手动配置，选中 Source 时按 Symbol + Source 分条对比。</span>
+          </div>
+          <Space size={10}>
+            <span className="form-label">查询维度</span>
+            <Select
+              mode="multiple"
+              value={groupBy}
+              onChange={(value) => setGroupBy(value.includes('coreSym') ? value : ['coreSym', ...value])}
+              disabled={loading}
+              popupMatchSelectWidth={false}
+              style={{ minWidth: 220 }}
+              options={[
+                { label: 'Coresym', value: 'coreSym' },
+                { label: 'Source', value: 'source' },
+              ]}
+            />
+            <span className="form-label">Source</span>
+            <Select
+              value={sourceFilter}
+              onChange={setSourceFilter}
+              disabled={loading}
+              popupMatchSelectWidth={false}
+              style={{ width: 132 }}
+              options={[
+                { label: '全部', value: 'ALL' },
+                { label: 'MT4Live', value: 'MT4Live' },
+                { label: 'MT5Live', value: 'MT5Live' },
+              ]}
+            />
+            <span className="form-label">等待秒数</span>
+            <InputNumber min={8} max={90} value={timeoutSeconds} onChange={(value) => setTimeoutSeconds(Number(value || 25))} />
+          </Space>
+        </div>
+      </Card>
+
+      {result ? (
+        <>
+          <SummaryCards result={result} />
+          <Alert
+            type={result.status === 'PASS' ? 'success' : result.status === 'ERROR' ? 'warning' : 'error'}
+            showIcon
+            message={`${result.module} · ${result.status}`}
+            description={`Source：${sourceLabel(result.source_filter)}；维度：${(result.group_by_labels || result.group_by || []).join(' + ') || '-'}；Safu Symbol：${result.safu_symbol_count}；DB Symbol：${result.db_symbol_count}；WebSocket 帧：${result.websocket_frame_count}；通过：${result.pass_rows}；失败：${result.fail_rows}；耗时：${result.duration_ms}ms。`}
+          />
+
+          <Card className="data-card">
+            <div className="data-card-header">
+              <div>
+                <h3>Symbol 聚合对比</h3>
+                <span>每个 Symbol 一行，字段内同时展示 Safu WebSocket 值与 DB 值。</span>
+              </div>
+            </div>
+            <OverviewTable rows={result.rows} loading={loading} />
+          </Card>
+
+          {result.status === 'ERROR' && result.frame_samples?.length ? (
+            <Card className="data-card">
+              <div className="data-card-header">
+                <div>
+                  <h3>WebSocket 帧样例</h3>
+                  <span>用于排查 Overview 实际字段名或消息结构。</span>
+                </div>
+              </div>
+              <Table
+                size="small"
+                rowKey={(row) => String(row.index)}
+                dataSource={result.frame_samples}
+                pagination={false}
+                tableLayout="fixed"
+                scroll={{ x: 1180 }}
+                columns={[
+                  { title: 'Index', dataIndex: 'index', width: 90 },
+                  { title: 'Size', dataIndex: 'size', width: 90 },
+                  { title: 'Type', dataIndex: 'type', width: 100, render: textCell },
+                  { title: 'Event', dataIndex: 'event', width: 260, ellipsis: true, render: textCell },
+                  { title: 'Preview', dataIndex: 'sample', width: 520, ellipsis: true, render: textCell },
+                  { title: 'Hex', dataIndex: 'hex_prefix', width: 280, ellipsis: true, render: textCell },
+                ]}
+              />
+            </Card>
+          ) : null}
+        </>
+      ) : (
+        <Card className="data-card">
+          <div className="empty-state">
+            <Radar size={24} />
+            <strong>等待执行 Safu Overview 自动化测试</strong>
+            <span>点击“立即运行”后，系统会用 Playwright 打开 Overview，捕获 WebSocket 数据并与 MT5 持仓汇总做只读对比。</span>
+          </div>
+        </Card>
+      )}
+    </Space>
+  );
+}
+
+function SafuOverviewReport({ result, failedRows }: { result: SafuOverviewRun; failedRows: SafuOverviewRow[] }) {
+  const total = result.rows.length;
+  const passRate = total ? Math.round((result.pass_rows / total) * 100) : 0;
+  const verdictTone = result.status === 'PASS' ? 'pass' : result.status === 'ERROR' ? 'warn' : 'fail';
+
+  return (
+    <div className="allure-report-page">
+      <Card className="allure-hero-card">
+        <div className="allure-hero">
+          <div>
+            <div className="allure-kicker">
+              <BarChart3 size={15} />
+              结果概览
+            </div>
+            <h2>执行结果</h2>
+            <p>{result.status === 'PASS' ? `Safu Overview 与 ${result.db_source} 汇总一致。` : result.message}</p>
+          </div>
+          <div className={`allure-verdict allure-verdict-${verdictTone}`}>
+            <span>{result.status === 'PASS' ? 'PASSED' : result.status === 'ERROR' ? 'ERROR' : 'FAILED'}</span>
+            <strong>{passRate}%</strong>
+            <small>Pass Rate</small>
+          </div>
+        </div>
+        <div className="allure-meta-grid">
+          <Info label="Run" value={result.run_id} />
+          <Info label="页面" value={result.page_url} />
+          <Info label="WebSocket 帧" value={result.websocket_frame_count} />
+          <Info label="参与行数" value={result.parsed_row_count} />
+          <Info label="WebSocket解析" value={result.websocket_parsed_row_count ?? '-'} />
+          <Info label="Source" value={sourceLabel(result.source_filter)} />
+          <Info label="查询维度" value={(result.group_by_labels || result.group_by || []).join(' + ') || '-'} />
+          <Info label="DB" value={result.db_source} />
+          <Info label="字段" value={result.compare_fields.join(', ')} />
+          <Info label="本地报告" value={result.local_report?.latest_path || '未保存'} />
+        </div>
+      </Card>
+
+      <div className="allure-summary-grid">
+        <AllureMetric label="Test Cases" value={total} caption={result.include_source_dimension ? 'Symbol + Source 维度' : 'Symbol 维度'} />
+        <AllureMetric label="Passed" value={result.pass_rows} caption="字段一致" tone="passed" />
+        <AllureMetric label="Failed" value={result.fail_rows} caption="字段差异" tone="failed" />
+        <AllureMetric label="Safu Symbols" value={result.safu_symbol_count} caption="Source 聚合" />
+        <AllureMetric label="DB Symbols" value={result.db_symbol_count} caption={result.source_filter === 'ALL' ? 'MT4 + MT5' : result.source_filter} />
+      </div>
+
+      <Card className="allure-panel">
+        <div className="allure-panel-head">
+          <div>
+            <h3>Test Cases</h3>
+            <span>每一行代表一个 symbol 的 Overview 聚合值与数据库聚合值对比</span>
+          </div>
+          <StatusBadge status={result.status} />
+        </div>
+        <OverviewTable rows={result.rows} />
+      </Card>
+
+      <Card className="allure-panel">
+        <div className="allure-panel-head">
+          <div>
+            <h3>Failure Details</h3>
+            <span>仅展示未通过的 symbol</span>
+          </div>
+          <StatusBadge status={failedRows.length ? 'FAIL' : 'PASS'} />
+        </div>
+        {failedRows.length ? <OverviewTable rows={failedRows} pageSize={8} /> : <div className="empty-state compact-empty">暂无失败明细</div>}
+      </Card>
+    </div>
+  );
+}
+
+function SummaryCards({ result }: { result: SafuOverviewRun }) {
+  return (
+    <Row gutter={[16, 16]}>
+      <Col xs={12} md={6}>
+        <MetricCard
+          className={result.status === 'PASS' ? 'metric-pass' : result.status === 'ERROR' ? 'metric-warn' : 'metric-error'}
+          title="测试结果"
+          value={result.status}
+          icon={result.status === 'PASS' ? <ShieldCheck size={18} /> : <ShieldX size={18} />}
+        />
+      </Col>
+      <Col xs={12} md={6}>
+        <MetricCard className="metric-info" title="Safu Symbol" value={result.safu_symbol_count} icon={<Radar size={18} />} />
+      </Col>
+      <Col xs={12} md={6}>
+        <MetricCard className="metric-pass" title="通过" value={result.pass_rows} icon={<ShieldCheck size={18} />} />
+      </Col>
+      <Col xs={12} md={6}>
+        <MetricCard className={result.fail_rows ? 'metric-error' : 'metric-pass'} title="失败" value={result.fail_rows} icon={<Database size={18} />} />
+      </Col>
+    </Row>
+  );
+}
+
+function MetricCard({
+  title,
+  value,
+  icon,
+  className,
+}: {
+  title: string;
+  value: number | string;
+  icon: ReactNode;
+  className: string;
+}) {
+  return (
+    <Card className={`metric-card ${className}`}>
+      <div className="metric-body">
+        <div className="metric-title">
+          <span>{title}</span>
+          <span className="metric-icon">{icon}</span>
+        </div>
+        <div>
+          <div className="metric-value">{value}</div>
+          <div className="metric-note">Safu Overview</div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOverviewRow[]; loading?: boolean; pageSize?: number }) {
+  return (
+    <div className="table-wrap safu-overview-table">
+      <Table
+        rowKey="key"
+        loading={loading}
+        dataSource={rows}
+        tableLayout="fixed"
+        scroll={{ x: 1320 }}
+        pagination={{
+          total: rows.length,
+          pageSize,
+          hideOnSinglePage: false,
+          showSizeChanger: false,
+          showTotal: (total) => `共 ${total} 条`,
+        }}
+        expandable={{
+          expandedRowRender: (row) => <DiffDetails row={row} />,
+          rowExpandable: (row) => row.diffs.length > 0,
+        }}
+        columns={[
+          { title: '结果', dataIndex: 'result', width: 82, fixed: 'left', render: (value: string) => <StatusBadge status={value} /> },
+          { title: 'Symbol', dataIndex: 'symbol', width: 135, fixed: 'left' },
+          { title: 'Source', dataIndex: 'source', width: 105, render: textCell },
+          { title: 'NET LOTS', width: 150, align: 'right' as const, render: (_value, row) => metricPair(row, 'net_lots') },
+          { title: 'LONG LOTS', width: 150, align: 'right' as const, render: (_value, row) => metricPair(row, 'long_lots') },
+          { title: 'SHORT LOTS', width: 150, align: 'right' as const, render: (_value, row) => metricPair(row, 'short_lots') },
+          { title: 'NET VOLUME', width: 170, align: 'right' as const, render: (_value, row) => metricPair(row, 'net_volume') },
+          { title: 'COMPANY P&L', width: 170, align: 'right' as const, render: (_value, row) => metricPair(row, 'company_pnl') },
+          { title: '字段差异', dataIndex: 'diffs', width: 210, render: diffSummary },
+          { title: '说明', dataIndex: 'message', width: 150, ellipsis: true },
+        ]}
+      />
+    </div>
+  );
+}
+
+function metricPair(row: SafuOverviewRow, field: keyof Pick<SafuOverviewMetrics, 'net_lots' | 'long_lots' | 'short_lots' | 'net_volume' | 'company_pnl'>) {
+  return (
+    <ComparePair
+      leftLabel="Safu"
+      leftValue={row.safu?.[field]}
+      rightLabel="DB"
+      rightValue={row.db?.[field]}
+      mismatch={hasDiff(row, field)}
+    />
+  );
+}
+
+function ComparePair({
+  leftLabel,
+  leftValue,
+  rightLabel,
+  rightValue,
+  mismatch = false,
+}: {
+  leftLabel: string;
+  leftValue: unknown;
+  rightLabel: string;
+  rightValue: unknown;
+  mismatch?: boolean;
+}) {
+  return (
+    <div className={mismatch ? 'compare-pair compare-pair-mismatch' : 'compare-pair'}>
+      <span>{leftLabel}</span>
+      <b>{numberCell(leftValue)}</b>
+      <span>{rightLabel}</span>
+      <b>{numberCell(rightValue)}</b>
+    </div>
+  );
+}
+
+function DiffDetails({ row }: { row: SafuOverviewRow }) {
+  return (
+    <Table
+      size="small"
+      rowKey={(diff) => `${row.key}:${diff.field}`}
+      dataSource={row.diffs}
+      pagination={false}
+      tableLayout="fixed"
+      columns={[
+        { title: '字段', dataIndex: 'label', width: 160 },
+        { title: 'Safu', dataIndex: 'safu', width: 160, align: 'right' as const, render: numberCell },
+        { title: 'DB', dataIndex: 'db', width: 160, align: 'right' as const, render: numberCell },
+        { title: 'Diff', dataIndex: 'diff', width: 160, align: 'right' as const, render: numberCell },
+        { title: 'Tolerance', dataIndex: 'tolerance', width: 120, align: 'right' as const, render: numberCell },
+        { title: '说明', dataIndex: 'message' },
+      ]}
+    />
+  );
+}
+
+function diffSummary(diffs: SafuOverviewDiff[]) {
+  if (!diffs?.length) return '无';
+  const visibleDiffs = diffs.slice(0, 4);
+  const hiddenCount = Math.max(0, diffs.length - visibleDiffs.length);
+  return (
+    <div className="field-diff-list">
+      {visibleDiffs.map((diff) => (
+        <div className="field-diff-item" key={diff.field}>
+          <strong>{diff.label || diff.field}</strong>
+          <span>Diff {numberCell(diff.diff)}</span>
+        </div>
+      ))}
+      {hiddenCount ? (
+        <div className="field-diff-item field-diff-more">
+          <strong>+{hiddenCount}</strong>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function hasDiff(row: SafuOverviewRow, field: string) {
+  return (row.diffs || []).some((diff) => diff.field === field);
+}
+
+function Info({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="basic-info-row">
+      <span>{label}</span>
+      <strong>{value}</strong>
+    </div>
+  );
+}
+
+function AllureMetric({
+  label,
+  value,
+  caption,
+  tone = 'info',
+}: {
+  label: string;
+  value: ReactNode;
+  caption: string;
+  tone?: 'passed' | 'failed' | 'broken' | 'warning' | 'info';
+}) {
+  return (
+    <div className={`allure-metric allure-metric-${tone}`}>
+      <span>{label}</span>
+      <strong>{value}</strong>
+      <small>{caption}</small>
+    </div>
+  );
+}
+
+function numberCell(value: unknown) {
+  if (value === null || value === undefined || value === '') return '-';
+  const number = Number(value);
+  if (!Number.isFinite(number)) return String(value);
+  return number.toLocaleString(undefined, { maximumFractionDigits: 4 });
+}
+
+function sourceLabel(value: unknown) {
+  const raw = String(value || 'ALL');
+  if (raw === 'MT4Live') return 'MT4Live';
+  if (raw === 'MT5Live') return 'MT5Live';
+  return '全部';
+}
+
+function textCell(value: unknown) {
+  if (value === null || value === undefined || value === '') return '-';
+  if (typeof value === 'object') return JSON.stringify(value);
+  return String(value);
+}
+
+function loadStoredResult(): SafuOverviewRun | null {
+  try {
+    const raw = sessionStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SafuOverviewRun>;
+    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.rows)) return null;
+    return parsed as SafuOverviewRun;
+  } catch {
+    return null;
+  }
+}

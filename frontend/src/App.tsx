@@ -5,6 +5,7 @@ import TimeDecayCompare from './pages/TimeDecayCompare';
 import Alerts from './pages/Alerts';
 import ActiveTraders from './pages/ActiveTraders';
 import SafuTradeRecords from './pages/SafuTradeRecords';
+import SafuOverview from './pages/SafuOverview';
 
 const { Header, Sider, Content } = Layout;
 
@@ -37,6 +38,8 @@ export default function App() {
             'safu-alter-trade-records-submodule',
             'active-traders-module',
             'active-traders-compare-submodule',
+            'safu-overview-module',
+            'safu-overview-compare-submodule',
           ]}
           selectedKeys={[selectedKey]}
           items={[
@@ -223,6 +226,30 @@ export default function App() {
                 },
               ],
             },
+            {
+              key: 'safu-overview-module',
+              icon: <Radar size={18} />,
+              label: 'Safu Overview',
+              children: [
+                {
+                  key: 'safu-overview-compare-submodule',
+                  icon: <GitCompareArrows size={16} />,
+                  label: 'Overview 对比',
+                  children: [
+                    {
+                      key: 'safu-overview-overview',
+                      icon: <PlayCircle size={16} />,
+                      label: <Link to="/safu-overview">对比执行</Link>,
+                    },
+                    {
+                      key: 'safu-overview-report',
+                      icon: <FileText size={16} />,
+                      label: <Link to="/safu-overview/report">报告</Link>,
+                    },
+                  ],
+                },
+              ],
+            },
           ]}
         />
         <div className="sidebar-footer">
@@ -282,6 +309,8 @@ export default function App() {
             <Route path="/safu-alter/trade-records/report" element={<SafuTradeRecords view="report" />} />
             <Route path="/active-traders" element={<ActiveTraders view="overview" />} />
             <Route path="/active-traders/report" element={<ActiveTraders view="report" />} />
+            <Route path="/safu-overview" element={<SafuOverview view="overview" />} />
+            <Route path="/safu-overview/report" element={<SafuOverview view="report" />} />
             <Route path="*" element={<Navigate to="/time-decay/close" replace />} />
           </Routes>
         </Content>
@@ -291,6 +320,8 @@ export default function App() {
 }
 
 function selectedMenuKey(pathname: string) {
+  if (pathname.startsWith('/safu-overview/report')) return 'safu-overview-report';
+  if (pathname.startsWith('/safu-overview')) return 'safu-overview-overview';
   if (pathname.startsWith('/active-traders/report')) return 'active-traders-report';
   if (pathname.startsWith('/active-traders')) return 'active-traders-overview';
   if (pathname.startsWith('/safu-alter/trade-records/report')) return 'safu-alter-trade-records-report';
@@ -307,6 +338,8 @@ function selectedMenuKey(pathname: string) {
 }
 
 function topbarTitleFor(selectedKey: string) {
+  if (selectedKey === 'safu-overview-overview') return 'Safu Overview · 对比执行';
+  if (selectedKey === 'safu-overview-report') return 'Safu Overview · 报告';
   if (selectedKey === 'active-traders-overview') return '今日活跃用户 · 对比执行';
   if (selectedKey === 'active-traders-report') return '今日活跃用户 · 报告';
   if (selectedKey === 'safu-alter-overview') return 'Safu Alter · 对比执行';

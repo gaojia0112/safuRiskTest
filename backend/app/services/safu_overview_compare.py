@@ -1,0 +1,1169 @@
+from __future__ import annotations
+
+import asyncio
+import base64
+import gzip
+import json
+import re
+import zlib
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
+from decimal import Decimal
+from pathlib import Path
+from time import perf_counter
+from typing import Any
+from uuid import uuid4
+
+import pymysql
+from pymysql.cursors import DictCursor
+
+from app.core.config import settings
+from app.services.auth_state import BrowserStorageState
+from app.services.safu_trade_records_compare import mt5_db_host, mt5_db_name, mt5_db_password, mt5_db_port, mt5_db_user
+from app.services.target_resolver import _SafuriskSyncClient, _extract_rows, _raise_for_safurisk_business_error
+
+
+COMPARE_FIELDS = ["net_lots", "long_lots", "short_lots", "net_volume", "company_pnl"]
+FIELD_LABELS = {
+    "net_lots": "NET LOTS",
+    "long_lots": "LONG LOTS",
+    "short_lots": "SHORT LOTS",
+    "net_volume": "NET VOLUME",
+    "company_pnl": "COMPANY P&L",
+}
+FIELD_TOLERANCES = {
+    "net_lots": 0.0001,
+    "long_lots": 0.0001,
+    "short_lots": 0.0001,
+    "net_volume": 0.01,
+    "company_pnl": 0.01,
+}
+SYMBOL_KEYS = [
+    "symbol",
+    "Symbol",
+    "SYMBOL",
+    "coreSym",
+    "core_sym",
+    "coreSymbol",
+    "core_symbol",
+    "product",
+    "productName",
+    "instrument",
+]
+FIELD_ALIASES = {
+    "net_lots": ["netLots", "net_lots", "NET LOTS", "Net Lots", "net lots", "net_lot", "netLot"],
+    "long_lots": ["longLots", "long_lots", "LONG LOTS", "Long Lots", "long lots", "buyLots", "buy_lots"],
+    "short_lots": ["shortLots", "short_lots", "SHORT LOTS", "Short Lots", "short lots", "sellLots", "sell_lots"],
+    "net_volume": ["netVolume", "net_volume", "NET VOLUME", "Net Volume", "net volume", "netVolumeUsd", "net_volume_usd"],
+    "company_pnl": [
+        "companyPnl",
+        "companyPNL",
+        "company_pnl",
+        "company_p&l",
+        "COMPANY P&L",
+        "Company P&L",
+        "COMPANY_PNL",
+        "COMPANY_PL",
+        "companyPL",
+        "companyPandL",
+        "companyPAndL",
+        "companyProfit",
+        "company_profit",
+        "profit",
+        "pnl",
+    ],
+}
+_PLAYWRIGHT_POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="safu-overview-ws")
+SOURCE_ALL = "ALL"
+SOURCE_MT4 = "MT4Live"
+SOURCE_MT5 = "MT5Live"
+SAFURISK_OVERVIEW_GROUP_BY = ["coreSym", "source"]
+OVERVIEW_DIMENSION_OPTIONS = {
+    "coreSym": "Coresym",
+    "source": "Source",
+}
+SAFURISK_SOURCE_REQUEST_VALUES = {
+    SOURCE_MT4: 41,
+    SOURCE_MT5: 51,
+}
+
+
+async def run_safu_overview_compare(
+    timeout_seconds: int = 25,
+    source_filter: str | None = None,
+    group_by: list[str] | None = None,
+) -> dict[str, Any]:
+    source = canonical_source_filter(source_filter)
+    dimensions = canonical_overview_group_by(group_by)
+    include_source_dimension = "source" in dimensions
+    _validate_db_config_for_source(source)
+    timeout_seconds = max(8, min(int(timeout_seconds or 25), 90))
+
+    started = datetime.utcnow()
+    started_clock = perf_counter()
+    run_id = f"safu_overview_{uuid4().hex[:16]}"
+    safu_source_rows = fetch_safu_overview_source_rows(source, dimensions)
+    capture = await capture_safu_overview_websocket(run_id=run_id, timeout_seconds=timeout_seconds, source_filter=source)
+    if capture.get("auth_error"):
+        raise RuntimeError(str(capture["auth_error"]))
+    safu_rows = aggregate_safu_rows(normalize_safu_overview_rows(safu_source_rows, source), include_source_dimension=include_source_dimension)
+    db_rows = fetch_db_symbol_summary(source, include_source_dimension=include_source_dimension) if safu_rows else {}
+    rows = build_compare_rows(safu_rows, db_rows)
+    failed_rows = [row for row in rows if row["result"] != "PASS"]
+    finished = datetime.utcnow()
+    status = "PASS" if not failed_rows else "FAIL"
+    if not safu_rows:
+        status = "ERROR"
+
+    return {
+        "run_id": run_id,
+        "module": "Safu Overview",
+        "status": status,
+        "started_at": started.isoformat(),
+        "finished_at": finished.isoformat(),
+        "duration_ms": int((perf_counter() - started_clock) * 1000),
+        "page_url": safu_overview_base_url(),
+        "data_source": f"Safu Overview source={safurisk_source_request_label(source)} / {db_source_label(source)}",
+        "source_filter": source,
+        "group_by": dimensions,
+        "group_by_labels": [OVERVIEW_DIMENSION_OPTIONS.get(dimension, dimension) for dimension in dimensions],
+        "include_source_dimension": include_source_dimension,
+        "db_source": db_source_label(source),
+        "compare_fields": [FIELD_LABELS[field] for field in COMPARE_FIELDS],
+        "websocket_frame_count": capture["frame_count"],
+        "parsed_frame_index": capture.get("parsed_frame_index"),
+        "parsed_row_count": len(safu_source_rows),
+        "websocket_parsed_row_count": capture["parsed_row_count"],
+        "safu_symbol_count": len(safu_rows),
+        "db_symbol_count": len(db_rows),
+        "total_rows": len(rows),
+        "pass_rows": len(rows) - len(failed_rows),
+        "fail_rows": len(failed_rows),
+        "rows": rows,
+        "failures": failed_rows[:200],
+        "frame_samples": capture["frame_samples"],
+        "artifact": capture.get("artifact"),
+        "message": "通过" if status == "PASS" else ("未解析到 Safu Overview WebSocket 指标数据" if status == "ERROR" else f"{len(failed_rows)} 个 symbol 存在差异"),
+    }
+
+
+async def capture_safu_overview_websocket(run_id: str, timeout_seconds: int, source_filter: str = SOURCE_ALL) -> dict[str, Any]:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return _capture_safu_overview_websocket_sync(run_id, timeout_seconds, source_filter)
+    return await asyncio.get_running_loop().run_in_executor(
+        _PLAYWRIGHT_POOL,
+        _capture_safu_overview_websocket_sync,
+        run_id,
+        timeout_seconds,
+        source_filter,
+    )
+
+
+def _capture_safu_overview_websocket_sync(run_id: str, timeout_seconds: int, source_filter: str = SOURCE_ALL) -> dict[str, Any]:
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        raise RuntimeError("backend missing playwright dependency; rebuild backend image first") from exc
+
+    frames: list[dict[str, Any]] = []
+    page_url = safu_overview_base_url()
+
+    def record_frame(payload: Any) -> None:
+        frame = normalize_websocket_frame(payload, len(frames))
+        frames.append(
+            {
+                **frame,
+                "received_at": datetime.utcnow().isoformat(),
+            }
+        )
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        context_kwargs: dict[str, Any] = {"viewport": {"width": 1440, "height": 900}}
+        storage_path = safu_overview_storage_state_path()
+        if storage_path.exists():
+            context_kwargs["storage_state"] = str(storage_path)
+        context = browser.new_context(**context_kwargs)
+        page = context.new_page()
+        page.set_default_timeout(30_000)
+        page.on("websocket", lambda ws: ws.on("framereceived", record_frame))
+        try:
+            page.goto(page_url, wait_until="domcontentloaded", timeout=60_000)
+            page.wait_for_timeout(2500)
+            if "/login" in page.url:
+                raise RuntimeError("Safurisk 登录态无效或已过期，请重新登录 Safu 并刷新 .auth/")
+            if source_filter in {SOURCE_MT4, SOURCE_MT5}:
+                apply_overview_source_filter(page, source_filter)
+            end_at = perf_counter() + timeout_seconds
+            best_rows: list[dict[str, Any]] = []
+            best_frame_index: int | None = None
+            while perf_counter() < end_at:
+                page.wait_for_timeout(1000)
+                parsed_rows, frame_index = extract_best_overview_rows(frames)
+                if len(parsed_rows) > len(best_rows):
+                    best_rows = parsed_rows
+                    best_frame_index = frame_index
+                if len(best_rows) >= 5 and (perf_counter() + 4) < end_at:
+                    page.wait_for_timeout(3000)
+                    parsed_rows, frame_index = extract_best_overview_rows(frames)
+                    if len(parsed_rows) > len(best_rows):
+                        best_rows = parsed_rows
+                        best_frame_index = frame_index
+                    break
+        finally:
+            context.close()
+            browser.close()
+
+    parsed_rows, parsed_frame_index = extract_best_overview_rows(frames)
+    artifact = write_websocket_artifact(run_id, frames, parsed_rows)
+    auth_error = websocket_auth_error(frames)
+    return {
+        "rows": parsed_rows,
+        "frame_count": len(frames),
+        "parsed_frame_index": parsed_frame_index,
+        "parsed_row_count": len(parsed_rows),
+        "frame_samples": frame_samples(frames),
+        "artifact": artifact,
+        "auth_error": auth_error,
+    }
+
+
+def extract_best_overview_rows(frames: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int | None]:
+    best_rows: list[dict[str, Any]] = []
+    best_index: int | None = None
+    for frame, obj, event_name in decoded_frame_objects(frames):
+        if obj is None:
+            continue
+        candidates = find_row_candidates(obj)
+        for candidate in candidates:
+            normalized = [normalize_safu_overview_row(row) for row in candidate if isinstance(row, dict)]
+            usable = [row for row in normalized if row.get("symbol") and any(row.get(field) is not None for field in COMPARE_FIELDS)]
+            event_bonus = 100 if overview_event_name(event_name) else 0
+            score = event_bonus + len(usable) * 10 + sum(1 for row in usable for field in COMPARE_FIELDS if row.get(field) is not None)
+            best_score = len(best_rows) * 10 + sum(1 for row in best_rows for field in COMPARE_FIELDS if row.get(field) is not None)
+            if score > best_score:
+                best_rows = usable
+                best_index = int(frame.get("index") or 0)
+    return best_rows, best_index
+
+
+def decoded_frame_objects(frames: list[dict[str, Any]]) -> list[tuple[dict[str, Any], Any, str]]:
+    decoded: list[tuple[dict[str, Any], Any, str]] = []
+    pending_event: dict[str, Any] | None = None
+    for frame in frames:
+        if frame.get("frame_type") == "text":
+            payload = text_or_empty(frame.get("payload"))
+            obj = json_loads_loose(payload)
+            event_name = socketio_event_name(obj)
+            decoded.append((frame, obj, event_name))
+            attachment_count = socketio_attachment_count(payload)
+            if attachment_count and event_name:
+                pending_event = {
+                    "event_name": event_name,
+                    "attachments_left": attachment_count,
+                    "packet": obj,
+                }
+            continue
+
+        binary = frame_binary(frame)
+        if binary is None:
+            continue
+        event_name = text_or_empty((pending_event or {}).get("event_name"))
+        objects = decode_binary_payload(binary, event_name=event_name)
+        for obj in objects:
+            decoded.append((frame, obj, event_name))
+        if objects:
+            frame["decoded_event"] = event_name
+            frame["decoded_preview"] = compact_json(objects[0], limit=1200)
+        if pending_event:
+            pending_event["attachments_left"] = int(pending_event.get("attachments_left") or 1) - 1
+            if pending_event["attachments_left"] <= 0:
+                pending_event = None
+    return decoded
+
+
+def normalize_websocket_frame(payload: Any, index: int) -> dict[str, Any]:
+    if isinstance(payload, bytes):
+        text_payload = payload.decode("utf-8", errors="replace")
+        utf8_clean = payload.decode("utf-8", errors="ignore")
+        looks_binary = "\ufffd" in text_payload or not is_mostly_printable(utf8_clean)
+        if looks_binary:
+            return {
+                "index": index,
+                "frame_type": "binary",
+                "size": len(payload),
+                "payload": "",
+                "binary_base64": base64.b64encode(payload).decode("ascii"),
+                "hex_prefix": payload[:80].hex(" "),
+                "sample": f"Binary attachment, {len(payload)} bytes, hex: {payload[:40].hex(' ')}",
+            }
+        return {
+            "index": index,
+            "frame_type": "text",
+            "size": len(utf8_clean),
+            "payload": utf8_clean,
+            "sample": utf8_clean[:800],
+        }
+    text_payload = str(payload)
+    return {
+        "index": index,
+        "frame_type": "text",
+        "size": len(text_payload),
+        "payload": text_payload,
+        "sample": text_payload[:800],
+    }
+
+
+def frame_binary(frame: dict[str, Any]) -> bytes | None:
+    encoded = frame.get("binary_base64")
+    if not encoded:
+        return None
+    try:
+        return base64.b64decode(str(encoded), validate=True)
+    except Exception:
+        return None
+
+
+def decode_binary_payload(payload: bytes, event_name: str = "") -> list[Any]:
+    candidates = [payload]
+    for decompress in (gzip.decompress, zlib.decompress):
+        try:
+            candidates.append(decompress(payload))
+        except Exception:
+            pass
+
+    decoded: list[Any] = []
+    for candidate in candidates:
+        if "home/overview" in event_name:
+            rows = decode_overview_protobuf_rows(candidate)
+            if rows:
+                decoded.append({"data": rows, "format": "protobuf", "event": event_name})
+        try:
+            import msgpack
+
+            decoded.append(msgpack.unpackb(candidate, raw=False, strict_map_key=False))
+        except Exception:
+            pass
+        try:
+            decoded.append(json.loads(candidate.decode("utf-8")))
+        except Exception:
+            pass
+    return decoded
+
+
+def decode_overview_protobuf_rows(payload: bytes) -> list[dict[str, Any]]:
+    records = protobuf_repeated_length_delimited(payload, expected_field=1)
+    rows: list[dict[str, Any]] = []
+    for record in records:
+        fields = protobuf_fields(record)
+        symbol = text_or_empty(fields.get(8)).strip()
+        if not symbol:
+            key_text = text_or_empty(fields.get(1))
+            for part in key_text.split("|"):
+                if part.startswith("coreSym:"):
+                    symbol = part.split(":", 1)[1].strip()
+                    break
+        if not symbol:
+            continue
+        rows.append(
+            {
+                "key": text_or_empty(fields.get(1)),
+                "symbol": symbol,
+                "book": text_or_empty(fields.get(15)),
+                "net_lots": number_or_none(fields.get(17)),
+                "long_lots": number_or_none(fields.get(18)),
+                "short_lots": number_or_none(fields.get(19)),
+                "net_volume": number_or_none(fields.get(20)),
+                "company_pnl": number_or_none(fields.get(29)),
+            }
+        )
+    return rows
+
+
+def protobuf_repeated_length_delimited(payload: bytes, expected_field: int) -> list[bytes]:
+    records: list[bytes] = []
+    index = 0
+    while index < len(payload):
+        start = index
+        try:
+            tag, index = read_protobuf_varint(payload, index)
+            field = tag >> 3
+            wire_type = tag & 7
+            if field != expected_field or wire_type != 2:
+                index = start + 1
+                continue
+            length, index = read_protobuf_varint(payload, index)
+            if length <= 0 or index + length > len(payload):
+                index = start + 1
+                continue
+            records.append(payload[index : index + length])
+            index += length
+        except (IndexError, ValueError):
+            break
+    return records
+
+
+def protobuf_fields(payload: bytes) -> dict[int, Any]:
+    fields: dict[int, Any] = {}
+    index = 0
+    while index < len(payload):
+        tag, index = read_protobuf_varint(payload, index)
+        field = tag >> 3
+        wire_type = tag & 7
+        if wire_type == 0:
+            value, index = read_protobuf_varint(payload, index)
+        elif wire_type == 1:
+            if index + 8 > len(payload):
+                break
+            import struct
+
+            value = struct.unpack("<d", payload[index : index + 8])[0]
+            index += 8
+        elif wire_type == 2:
+            length, index = read_protobuf_varint(payload, index)
+            raw = payload[index : index + length]
+            index += length
+            try:
+                value = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                value = raw
+        elif wire_type == 5:
+            if index + 4 > len(payload):
+                break
+            import struct
+
+            value = struct.unpack("<f", payload[index : index + 4])[0]
+            index += 4
+        else:
+            break
+        fields[field] = value
+    return fields
+
+
+def read_protobuf_varint(payload: bytes, index: int) -> tuple[int, int]:
+    result = 0
+    shift = 0
+    while index < len(payload):
+        byte = payload[index]
+        index += 1
+        result |= (byte & 0x7F) << shift
+        if not byte & 0x80:
+            return result, index
+        shift += 7
+        if shift > 63:
+            raise ValueError("protobuf varint is too long")
+    raise IndexError("protobuf varint ended unexpectedly")
+
+
+def socketio_attachment_count(payload: str) -> int:
+    raw = payload.strip()
+    match = re.match(r"^45(\d+)-", raw)
+    if not match:
+        return 0
+    return int(match.group(1) or "0")
+
+
+def socketio_event_name(obj: Any) -> str:
+    if isinstance(obj, list) and obj and isinstance(obj[0], str):
+        return obj[0]
+    return ""
+
+
+def overview_event_name(value: str) -> bool:
+    raw = value.lower()
+    return "overview" in raw or "risk-and-pnl" in raw or "summary" in raw
+
+
+def compact_json(value: Any, limit: int = 1000) -> str:
+    try:
+        text = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+    except TypeError:
+        text = str(value)
+    return text[:limit]
+
+
+def is_mostly_printable(value: str) -> bool:
+    if not value:
+        return True
+    printable = sum(1 for char in value if char.isprintable() or char in "\r\n\t")
+    return printable / max(len(value), 1) > 0.9
+
+
+def apply_overview_source_filter(page: Any, source_filter: str) -> None:
+    label = "MT4Live" if source_filter == SOURCE_MT4 else "MT5Live"
+    try:
+        open_overview_filters(page)
+        candidates = [
+            page.locator('.McFilter-content .ant-select:has-text("Source")').first,
+            page.locator('.ant-select:has-text("Source")').first,
+            page.get_by_text("Source", exact=True).locator("..").locator(".ant-select").first,
+        ]
+        source_select = first_visible_locator(candidates)
+        if source_select is None:
+            return
+        source_select.click()
+        page.wait_for_timeout(300)
+        option = first_visible_locator(
+            [
+                page.get_by_text(label, exact=True).last,
+                page.get_by_text(label.replace("Live", " LIVE"), exact=True).last,
+                page.locator(f'.ant-select-item-option:has-text("{label}")').last,
+            ]
+        )
+        if option is None:
+            return
+        option.click()
+        page.keyboard.press("Escape")
+        submit_overview_filters(page)
+        page.wait_for_timeout(2500)
+    except Exception:
+        return
+
+
+def open_overview_filters(page: Any) -> None:
+    if page.locator(".McFilter-content:visible").count() > 0:
+        return
+    candidates = [
+        page.locator(".mc-filter-visible-hover").first,
+        page.locator(".mc-filter-visible-btn").first,
+        page.locator('[class*="filter" i]').first,
+        page.get_by_role("button", name=re.compile(r"filter|filters|筛选|过滤", re.I)).first,
+    ]
+    trigger = first_visible_locator(candidates)
+    if trigger is None:
+        return
+    trigger.click()
+    page.wait_for_timeout(500)
+
+
+def submit_overview_filters(page: Any) -> None:
+    submit = first_visible_locator(
+        [
+            page.get_by_role("button", name=re.compile(r"search|query|apply|submit|查询|搜索", re.I)),
+            page.locator('button:has-text("Search")').first,
+            page.locator('button:has-text("Query")').first,
+            page.locator('button:has-text("查询")').first,
+            page.locator('button:has-text("搜索")').first,
+        ]
+    )
+    if submit is None:
+        return
+    submit.click()
+    try:
+        page.wait_for_load_state("networkidle", timeout=30_000)
+    except Exception:
+        pass
+
+
+def first_visible_locator(candidates: list[Any]) -> Any | None:
+    for candidate in candidates:
+        try:
+            count = candidate.count()
+        except Exception:
+            continue
+        for index in range(count):
+            item = candidate.nth(index)
+            try:
+                if item.is_visible(timeout=800):
+                    return item
+            except Exception:
+                continue
+    return None
+
+
+def json_loads_loose(payload: str) -> Any:
+    raw = payload.strip()
+    if not raw:
+        return None
+    candidates = [raw]
+    if raw.startswith("42") and len(raw) > 2:
+        candidates.append(raw[2:])
+    if raw.startswith("45"):
+        json_start = raw.find("[")
+        if json_start >= 0:
+            candidates.append(raw[json_start:])
+    if raw.startswith("40") and len(raw) > 2:
+        candidates.append(raw[2:])
+    if raw.startswith("0") and raw[1:].startswith("{"):
+        candidates.append(raw[1:])
+    for candidate in candidates:
+        try:
+            return json.loads(candidate)
+        except json.JSONDecodeError:
+            continue
+    return None
+
+
+def find_row_candidates(obj: Any) -> list[list[dict[str, Any]]]:
+    candidates: list[list[dict[str, Any]]] = []
+    if isinstance(obj, list):
+        dict_items = [item for item in obj if isinstance(item, dict)]
+        if len(dict_items) >= 1 and looks_like_overview_rows(dict_items):
+            candidates.append(dict_items)
+        candidates.extend(tabular_candidates_from_list(obj))
+        for item in obj:
+            candidates.extend(find_row_candidates(item))
+    elif isinstance(obj, dict):
+        candidates.extend(tabular_candidates_from_dict(obj))
+        for key in ("data", "list", "rows", "items", "records", "result", "payload", "children", "tree", "values"):
+            if key in obj:
+                candidates.extend(find_row_candidates(obj[key]))
+        for value in obj.values():
+            if isinstance(value, (dict, list)):
+                candidates.extend(find_row_candidates(value))
+    return candidates
+
+
+def looks_like_overview_rows(rows: list[dict[str, Any]]) -> bool:
+    sample = rows[:10]
+    symbol_hits = sum(1 for row in sample if first_present(row, SYMBOL_KEYS) not in {None, ""})
+    metric_hits = sum(1 for row in sample for aliases in FIELD_ALIASES.values() if first_present(row, aliases) not in {None, ""})
+    return symbol_hits >= 1 and metric_hits >= 1
+
+
+def normalize_safu_overview_row(row: dict[str, Any]) -> dict[str, Any]:
+    result: dict[str, Any] = {"symbol": text_or_empty(first_non_empty_present(row, SYMBOL_KEYS)).strip()}
+    for field, aliases in FIELD_ALIASES.items():
+        result[field] = number_or_none(first_non_empty_present(row, aliases))
+    return result
+
+
+def tabular_candidates_from_dict(obj: dict[str, Any]) -> list[list[dict[str, Any]]]:
+    columns = first_present(obj, ["columns", "cols", "fields", "headers", "schema"])
+    rows = first_present(obj, ["rows", "data", "values", "items", "records"])
+    return table_to_dict_rows(columns, rows)
+
+
+def tabular_candidates_from_list(obj: list[Any]) -> list[list[dict[str, Any]]]:
+    if len(obj) < 2:
+        return []
+    first = obj[0]
+    if not isinstance(first, list) or not all(isinstance(item, (str, dict)) for item in first):
+        return []
+    rest = obj[1:]
+    if not all(isinstance(item, list) for item in rest[:5]):
+        return []
+    return table_to_dict_rows(first, rest)
+
+
+def table_to_dict_rows(columns: Any, rows: Any) -> list[list[dict[str, Any]]]:
+    if not isinstance(columns, list) or not isinstance(rows, list):
+        return []
+    column_names = [column_name(column) for column in columns]
+    if not column_names or not any(name for name in column_names):
+        return []
+    dict_rows: list[dict[str, Any]] = []
+    for row in rows:
+        if isinstance(row, dict):
+            dict_rows.append(row)
+        elif isinstance(row, list):
+            dict_rows.append({column_names[index]: row[index] for index in range(min(len(column_names), len(row)))})
+    return [dict_rows] if dict_rows and looks_like_overview_rows(dict_rows) else []
+
+
+def column_name(value: Any) -> str:
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        result = first_present(value, ["field", "key", "dataIndex", "name", "title", "label", "headerName"])
+        return text_or_empty(result)
+    return ""
+
+
+def fetch_safu_overview_source_rows(source: str, group_by: list[str]) -> list[dict[str, Any]]:
+    client = _SafuriskSyncClient(
+        base_url=safu_overview_base_url(),
+        storage_state=BrowserStorageState(safu_overview_storage_state_path()),
+    )
+    params: dict[str, Any] = {"groupBy": list(group_by)}
+    request_source = SAFURISK_SOURCE_REQUEST_VALUES.get(source)
+    if request_source is not None:
+        params["source"] = request_source
+    payload = client.get_json("/api/home/overview", params=params)
+    _raise_for_safurisk_business_error(payload, "Safurisk Overview API")
+    rows = _extract_rows(payload)
+    if not rows:
+        raise ValueError(f"Safurisk Overview API returned no rows for source={safurisk_source_request_label(source)}")
+    return rows
+
+
+def normalize_safu_overview_rows(rows: list[dict[str, Any]], source: str) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for row in rows:
+        item = normalize_safu_overview_row(row)
+        if not item.get("symbol"):
+            continue
+        raw_source = text_or_empty(first_non_empty_present(row, ["source", "mtSource", "mt_source"])).strip()
+        item["source"] = source_display_label(raw_source or source)
+        item["source_key"] = overview_source_key(raw_source or source)
+        normalized.append(item)
+    return normalized
+
+
+def aggregate_safu_rows(rows: list[dict[str, Any]], *, include_source_dimension: bool) -> dict[str, dict[str, Any]]:
+    grouped: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        symbol = text_or_empty(row.get("symbol")).strip()
+        if not symbol:
+            continue
+        source_key = overview_source_key(row.get("source_key") or row.get("source"))
+        key = overview_compare_key(symbol, source_key if include_source_dimension else None)
+        target = grouped.setdefault(
+            key,
+            {
+                "symbol": symbol,
+                "source": source_display_label(row.get("source") or source_key) if include_source_dimension else source_display_label(row.get("source") or SOURCE_ALL),
+                "source_key": source_key,
+                "row_count": 0,
+                "net_lots": 0.0,
+                "long_lots": 0.0,
+                "short_lots": 0.0,
+                "net_volume": 0.0,
+                "company_pnl": 0.0,
+            },
+        )
+        target["row_count"] += 1
+        for field in COMPARE_FIELDS:
+            value = number_or_none(row.get(field))
+            if value is not None:
+                target[field] += value
+    return grouped
+
+
+def fetch_db_symbol_summary(source: str, *, include_source_dimension: bool) -> dict[str, dict[str, Any]]:
+    if source == SOURCE_MT4:
+        return fetch_mt4_symbol_summary(include_source_dimension=include_source_dimension)
+    if source == SOURCE_MT5:
+        return fetch_mt5_symbol_summary(include_source_dimension=include_source_dimension)
+    mt4 = fetch_mt4_symbol_summary(include_source_dimension=include_source_dimension)
+    mt5 = fetch_mt5_symbol_summary(include_source_dimension=include_source_dimension)
+    if include_source_dimension:
+        return {**mt4, **mt5}
+    return merge_symbol_summaries(mt4, mt5)
+
+
+def fetch_mt4_symbol_summary(*, include_source_dimension: bool) -> dict[str, dict[str, Any]]:
+    query = mt4_symbol_summary_sql()
+    with pymysql.connect(
+        host=settings.mt_db_host,
+        port=settings.mt_db_port,
+        user=settings.mt_db_user,
+        password=settings.mt_db_password,
+        database=settings.mt4_db_name,
+        charset="utf8mb4",
+        cursorclass=DictCursor,
+        connect_timeout=20,
+        read_timeout=90,
+    ) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(query)
+            rows = cursor.fetchall()
+    return {
+        overview_compare_key(str(row["symbol"]), SOURCE_MT4 if include_source_dimension else None): normalize_db_row(row, SOURCE_MT4)
+        for row in rows
+        if row.get("symbol")
+    }
+
+
+def fetch_mt5_symbol_summary(*, include_source_dimension: bool) -> dict[str, dict[str, Any]]:
+    symbol_table = detect_mt5_symbol_table()
+    query = mt5_symbol_summary_sql(symbol_table)
+    with pymysql.connect(
+        host=mt5_db_host(),
+        port=mt5_db_port(),
+        user=mt5_db_user(),
+        password=mt5_db_password(),
+        database=mt5_db_name(),
+        charset="utf8mb4",
+        cursorclass=DictCursor,
+        connect_timeout=20,
+        read_timeout=90,
+    ) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(query)
+            rows = cursor.fetchall()
+    return {
+        overview_compare_key(str(row["symbol"]), SOURCE_MT5 if include_source_dimension else None): normalize_db_row(row, SOURCE_MT5)
+        for row in rows
+        if row.get("symbol")
+    }
+
+
+def merge_symbol_summaries(*summaries: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    merged: dict[str, dict[str, Any]] = {}
+    for summary in summaries:
+        for key, row in summary.items():
+            target = merged.setdefault(
+                key,
+                {
+                    "symbol": row.get("symbol") or key,
+                    "source": SOURCE_ALL,
+                    "net_lots": 0.0,
+                    "long_lots": 0.0,
+                    "short_lots": 0.0,
+                    "net_volume": 0.0,
+                    "company_pnl": 0.0,
+                },
+            )
+            for field in COMPARE_FIELDS:
+                target[field] = round(float(target.get(field) or 0) + float(row.get(field) or 0), 6)
+    return merged
+
+
+def detect_mt5_symbol_table() -> str | None:
+    with pymysql.connect(
+        host=mt5_db_host(),
+        port=mt5_db_port(),
+        user=mt5_db_user(),
+        password=mt5_db_password(),
+        database=mt5_db_name(),
+        charset="utf8mb4",
+        cursorclass=DictCursor,
+        connect_timeout=20,
+        read_timeout=30,
+    ) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                select table_name
+                from information_schema.columns
+                where table_schema = database()
+                  and column_name in ('Symbol', 'ContractSize')
+                  and table_name not in ('mt5_positions')
+                group by table_name
+                having count(distinct column_name) = 2
+                order by case when table_name = 'mt5_symbols' then 0 else 1 end, table_name
+                limit 1
+                """
+            )
+            row = cursor.fetchone()
+    return str(row["table_name"]) if row and row.get("table_name") else None
+
+
+def mt5_symbol_summary_sql(symbol_table: str | None) -> str:
+    if symbol_table:
+        join = f"left join `{symbol_table}` s on upper(s.Symbol) = upper(p.Symbol)"
+        contract_size_expr = "coalesce(s.ContractSize, p.ContractSize)"
+    else:
+        join = ""
+        contract_size_expr = "p.ContractSize"
+    lots_expr = """
+        case
+            when lower(coalesce(p.Symbol, '')) like '%cent' then p.Volume / 10000.0 / 100.0
+            else p.Volume / 10000.0
+        end
+    """
+    signed_lots_expr = f"""
+        case
+            when p.Action = 0 then ({lots_expr})
+            when p.Action = 1 then -1 * ({lots_expr})
+            else 0
+        end
+    """
+    return f"""
+        select
+            p.Symbol as symbol,
+            sum(case when p.Action = 0 then ({lots_expr}) else 0 end) as long_lots,
+            sum(case when p.Action = 1 then ({lots_expr}) else 0 end) as short_lots,
+            sum({signed_lots_expr}) as net_lots,
+            sum(({signed_lots_expr}) * {contract_size_expr}) as net_volume,
+            sum(coalesce(p.Profit, 0)) as company_pnl
+        from mt5_positions p
+        {join}
+        where p.Volume > 0
+          and p.Action in (0, 1)
+        group by p.Symbol
+        order by abs(sum({signed_lots_expr})) desc
+    """
+
+
+def mt4_symbol_summary_sql() -> str:
+    lots_expr = """
+        case
+            when lower(coalesce(t.SYMBOL, '')) like '%cent' then t.VOLUME / 100.0 / 100.0
+            else t.VOLUME / 100.0
+        end
+    """
+    signed_lots_expr = f"""
+        case
+            when t.CMD = 1 then ({lots_expr})
+            when t.CMD = 0 then -1 * ({lots_expr})
+            else 0
+        end
+    """
+    return f"""
+        select
+            t.SYMBOL as symbol,
+            sum(case when t.CMD = 1 then ({lots_expr}) else 0 end) as long_lots,
+            sum(case when t.CMD = 0 then ({lots_expr}) else 0 end) as short_lots,
+            sum({signed_lots_expr}) as net_lots,
+            null as net_volume,
+            sum(coalesce(t.PROFIT, 0)) as company_pnl
+        from mt4_report.MT4_TRADES t
+        where t.CMD in (0, 1)
+          and t.CLOSE_TIME = '1970-01-01 00:00:00'
+        group by t.SYMBOL
+        order by abs(sum({signed_lots_expr})) desc
+    """
+
+
+def normalize_db_row(row: dict[str, Any], source: str) -> dict[str, Any]:
+    net_volume = number_or_none(row.get("net_volume"))
+    return {
+        "symbol": text_or_empty(row.get("symbol")),
+        "source": source_display_label(source),
+        "source_key": canonical_source_filter(source),
+        "net_lots": round(number_or_none(row.get("net_lots")) or 0.0, 6),
+        "long_lots": round(number_or_none(row.get("long_lots")) or 0.0, 6),
+        "short_lots": round(number_or_none(row.get("short_lots")) or 0.0, 6),
+        "net_volume": round(net_volume, 4) if net_volume is not None else None,
+        "company_pnl": round(number_or_none(row.get("company_pnl")) or 0.0, 4),
+    }
+
+
+def build_compare_rows(safu_rows: dict[str, dict[str, Any]], db_rows: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for symbol_key in sorted(set(safu_rows) | set(db_rows)):
+        safu = safu_rows.get(symbol_key)
+        db = db_rows.get(symbol_key)
+        diffs = compare_symbol_rows(safu, db)
+        result = "PASS" if not diffs else "FAIL"
+        rows.append(
+            {
+                "key": symbol_key,
+                "symbol": (safu or db or {}).get("symbol") or symbol_key,
+                "source": source_display_label((safu or db or {}).get("source") or (safu or db or {}).get("source_key") or ""),
+                "result": result,
+                "safu": safu,
+                "db": db,
+                "diffs": diffs,
+                "message": "通过" if result == "PASS" else f"{len(diffs)} 个字段不一致",
+            }
+        )
+    rows.sort(key=lambda row: (0 if row["result"] == "FAIL" else 1, str(row.get("symbol") or ""), str(row.get("source") or "")))
+    return rows
+
+
+def compare_symbol_rows(safu: dict[str, Any] | None, db: dict[str, Any] | None) -> list[dict[str, Any]]:
+    if safu is None:
+        return [{"field": "symbol", "safu": "missing", "db": db.get("symbol") if db else "", "diff": None, "tolerance": None, "message": "Safu Overview 未返回该 symbol"}]
+    if db is None:
+        return [{"field": "symbol", "safu": safu.get("symbol"), "db": "missing", "diff": None, "tolerance": None, "message": "DB 未找到该 symbol"}]
+
+    diffs: list[dict[str, Any]] = []
+    for field in COMPARE_FIELDS:
+        safu_raw_value = number_or_none(safu.get(field))
+        db_raw_value = number_or_none(db.get(field))
+        if field == "net_volume" and db_raw_value is None:
+            continue
+        safu_value = round(safu_raw_value or 0.0, 6)
+        db_value = round(db_raw_value or 0.0, 6)
+        diff_value = round(safu_value - db_value, 6)
+        tolerance = FIELD_TOLERANCES[field]
+        if abs(diff_value) > tolerance:
+            diffs.append(
+                {
+                    "field": field,
+                    "label": FIELD_LABELS[field],
+                    "safu": safu_value,
+                    "db": db_value,
+                    "diff": diff_value,
+                    "tolerance": tolerance,
+                    "message": f"{FIELD_LABELS[field]} 不一致",
+                }
+            )
+    return diffs
+
+
+def write_websocket_artifact(run_id: str, frames: list[dict[str, Any]], parsed_rows: list[dict[str, Any]]) -> str:
+    run_dir = Path(settings.artifact_dir) / "runs" / run_id
+    run_dir.mkdir(parents=True, exist_ok=True)
+    path = run_dir / "safu_overview_websocket_frames.json"
+    payload = {
+        "run_id": run_id,
+        "frame_count": len(frames),
+        "parsed_row_count": len(parsed_rows),
+        "frames": frames,
+        "parsed_rows": parsed_rows,
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return str(path)
+
+
+def frame_samples(frames: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    samples = []
+    for frame in frames[:8]:
+        payload = text_or_empty(frame.get("payload"))
+        frame_type = text_or_empty(frame.get("frame_type") or "text")
+        event_name = socketio_event_name(json_loads_loose(payload)) if payload else text_or_empty(frame.get("decoded_event"))
+        preview = text_or_empty(frame.get("decoded_preview") or frame.get("sample") or payload)
+        samples.append(
+            {
+                "index": frame.get("index"),
+                "size": frame.get("size"),
+                "type": frame_type,
+                "event": event_name,
+                "sample": preview[:1200],
+                "hex_prefix": frame.get("hex_prefix") or "",
+            }
+        )
+    return samples
+
+
+def safu_overview_base_url() -> str:
+    return str(settings.safurisk_test_base_url or settings.safurisk_base_url).rstrip("/")
+
+
+def safu_overview_storage_state_path() -> Path:
+    return Path(settings.safurisk_test_storage_state_path or settings.safurisk_storage_state_path)
+
+
+def websocket_auth_error(frames: list[dict[str, Any]]) -> str | None:
+    for frame in frames:
+        payload = text_or_empty(frame.get("payload"))
+        if "auth:error" not in payload and "Invalid token" not in payload:
+            continue
+        obj = json_loads_loose(payload)
+        if isinstance(obj, list) and obj and obj[0] == "auth:error":
+            detail = obj[1] if len(obj) > 1 and isinstance(obj[1], dict) else {}
+            message = detail.get("message") or detail.get("msg") or "Invalid token"
+            code = detail.get("code")
+            return f"Safurisk 登录态无效或已过期，请重新登录 Safu 并刷新 .auth/。WebSocket auth error code={code}: {message}"
+        return "Safurisk 登录态无效或已过期，请重新登录 Safu 并刷新 .auth/。WebSocket auth error: Invalid token"
+    return None
+
+
+def first_present(row: dict[str, Any], keys: list[str]) -> Any:
+    by_lower = {str(key).strip().lower(): value for key, value in row.items()}
+    by_canonical = {canonical_key(key): value for key, value in row.items()}
+    for key in keys:
+        if key in row:
+            return row[key]
+        normalized = key.strip().lower()
+        if normalized in by_lower:
+            return by_lower[normalized]
+        canonical = canonical_key(key)
+        if canonical in by_canonical:
+            return by_canonical[canonical]
+    return None
+
+
+def first_non_empty_present(row: dict[str, Any], keys: list[str]) -> Any:
+    for key in keys:
+        value = first_present(row, [key])
+        if value not in {None, ""}:
+            return value
+    return None
+
+
+def canonical_key(value: Any) -> str:
+    return re.sub(r"[^a-z0-9]+", "", str(value).strip().lower())
+
+
+def number_or_none(value: Any) -> float | None:
+    if value in {None, ""}:
+        return None
+    if isinstance(value, Decimal):
+        return float(value)
+    if isinstance(value, str):
+        value = value.replace(",", "").replace("%", "").strip()
+        if not value or value in {"-", "--"}:
+            return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def text_or_empty(value: Any) -> str:
+    if value is None:
+        return ""
+    return str(value)
+
+
+def canonical_source_filter(value: Any) -> str:
+    raw = str(value or "").strip()
+    if not raw:
+        return SOURCE_ALL
+    normalized = re.sub(r"[^A-Z0-9]+", "", raw.upper())
+    if normalized in {"ALL", "全部", "SOURCEALL"}:
+        return SOURCE_ALL
+    if normalized in {"MT4", "MT4LIVE"}:
+        return SOURCE_MT4
+    if normalized in {"MT5", "MT5LIVE"}:
+        return SOURCE_MT5
+    return SOURCE_ALL
+
+
+def canonical_overview_group_by(values: list[str] | None) -> list[str]:
+    raw_values = values if isinstance(values, list) else SAFURISK_OVERVIEW_GROUP_BY
+    dimensions: list[str] = []
+    aliases = {
+        "coresym": "coreSym",
+        "coreSym": "coreSym",
+        "symbol": "coreSym",
+        "source": "source",
+    }
+    for value in raw_values:
+        raw = str(value or "").strip()
+        key = aliases.get(raw) or aliases.get(raw.lower())
+        if not key or key in dimensions:
+            continue
+        dimensions.append(key)
+    if "coreSym" not in dimensions:
+        dimensions.insert(0, "coreSym")
+    return [dimension for dimension in dimensions if dimension in OVERVIEW_DIMENSION_OPTIONS]
+
+
+def overview_compare_key(symbol: Any, source: Any | None = None) -> str:
+    symbol_key = text_or_empty(symbol).strip().upper()
+    source_key = overview_source_key(source) if source else ""
+    return f"{symbol_key}::{source_key}" if source_key and source_key != SOURCE_ALL else symbol_key
+
+
+def overview_source_key(value: Any) -> str:
+    canonical = canonical_source_filter(value)
+    if canonical != SOURCE_ALL:
+        return canonical
+    raw = text_or_empty(value).strip()
+    if not raw:
+        return SOURCE_ALL
+    return re.sub(r"[^A-Z0-9]+", "", raw.upper()) or SOURCE_ALL
+
+
+def source_display_label(value: Any) -> str:
+    canonical = canonical_source_filter(value)
+    if canonical == SOURCE_MT4:
+        return "MT4 LIVE"
+    if canonical == SOURCE_MT5:
+        return "MT5 LIVE"
+    raw = text_or_empty(value).strip()
+    return raw or "全部"
+
+
+def db_source_label(source: str) -> str:
+    if source == SOURCE_MT4:
+        return "MT4 mt4_report.MT4_TRADES"
+    if source == SOURCE_MT5:
+        return "MT5 mt5_report.mt5_positions"
+    return "MT4 mt4_report.MT4_TRADES + MT5 mt5_report.mt5_positions"
+
+
+def safurisk_source_request_label(source: str) -> str:
+    if source == SOURCE_MT4:
+        return "MT4Live(41)"
+    if source == SOURCE_MT5:
+        return "MT5Live(51)"
+    return "ALL"
+
+
+def _validate_db_config_for_source(source: str) -> None:
+    if source in {SOURCE_ALL, SOURCE_MT4} and (not settings.mt_db_host or not settings.mt_db_user or not settings.mt_db_password):
+        raise ValueError("MT4 DB config missing. Required env: MT_DB_HOST, MT_DB_USER, MT_DB_PASSWORD.")
+    if source in {SOURCE_ALL, SOURCE_MT5} and (not mt5_db_host() or not mt5_db_user() or not mt5_db_password()):
+        raise ValueError(
+            "MT5 DB config missing. Required env: MYSQL_MT5_1_HOST, MYSQL_MT5_1_USER, MYSQL_MT5_1_PASSWORD "
+            "or fallback MT_DB_HOST, MT_DB_USER, MT_DB_PASSWORD."
+        )

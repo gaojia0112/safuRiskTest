@@ -65,11 +65,13 @@ from app.services.local_test_reports import (
     write_active_traders_test_report,
     write_latest_test_report,
     write_safu_alter_test_report,
+    write_safu_overview_test_report,
     write_safu_trade_records_test_report,
 )
 from app.services.monitor_runner import run_monitor
 from app.services.reports import create_report_snapshot_for_run
 from app.services.safu_alter_compare import run_safu_alter_compare
+from app.services.safu_overview_compare import run_safu_overview_compare
 from app.services.safu_trade_records_compare import run_safu_trade_records_compare
 from app.services.target_resolver import DIMENSION_KEYS, resolve_monitor_targets, target_dimensions
 
@@ -142,6 +144,32 @@ async def run_active_traders(payload: dict[str, Any] | None = None) -> dict[str,
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
+@router.post("/safu-overview/run")
+async def run_safu_overview(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    try:
+        timeout_seconds = payload.get("timeout_seconds", 25) if isinstance(payload, dict) else 25
+        source_filter = payload.get("source_filter") if isinstance(payload, dict) else None
+        group_by = payload.get("group_by") if isinstance(payload, dict) else None
+        return await run_safu_overview_compare(timeout_seconds=timeout_seconds, source_filter=source_filter, group_by=group_by)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.post("/safu-overview/report/save")
+def save_safu_overview_report(payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        if not isinstance(payload, dict) or not payload.get("rows"):
+            raise ValueError("没有可保存的 Safu Overview 报告数据，请先运行对比")
+        local_report = write_safu_overview_test_report(payload)
+        return {
+            "local_report": local_report,
+            "local_report_url": "/api/local-reports/safu-overview/latest.html",
+            "download_url": _local_report_download_url("safu-overview", local_report),
+        }
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
 @router.post("/time-decay/report/save")
 def save_time_decay_report(payload: dict[str, Any], db: Session = Depends(get_db)) -> dict[str, Any]:
     try:
@@ -185,7 +213,7 @@ def save_active_traders_report(payload: dict[str, Any]) -> dict[str, Any]:
 
 @router.get("/local-reports/{module}/{filename}")
 def get_local_report(module: str, filename: str, download: bool = False) -> FileResponse:
-    allowed_modules = {"active-traders", "time-decay", "safu-alter", "safu-trade-records"}
+    allowed_modules = {"active-traders", "time-decay", "safu-alter", "safu-trade-records", "safu-overview"}
     if module not in allowed_modules or not _is_safe_report_filename(filename):
         raise HTTPException(status_code=404, detail="Report not found")
     report_path = LOCAL_REPORT_ROOT / module / filename

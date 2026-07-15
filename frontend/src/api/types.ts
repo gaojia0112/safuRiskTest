@@ -398,6 +398,72 @@ export interface ActiveTradersRun {
   local_report_url?: string;
 }
 
+export interface SafuOverviewDiff {
+  field: string;
+  label: string;
+  safu: number | string | null;
+  db: number | string | null;
+  diff: number | null;
+  tolerance: number | null;
+  message: string;
+}
+
+export interface SafuOverviewMetrics {
+  symbol: string;
+  source?: string;
+  source_key?: string;
+  row_count?: number;
+  net_lots: number;
+  long_lots: number;
+  short_lots: number;
+  net_volume: number;
+  company_pnl: number;
+}
+
+export interface SafuOverviewRow {
+  key: string;
+  symbol: string;
+  source?: string;
+  result: 'PASS' | 'FAIL';
+  safu: SafuOverviewMetrics | null;
+  db: SafuOverviewMetrics | null;
+  diffs: SafuOverviewDiff[];
+  message: string;
+}
+
+export interface SafuOverviewRun {
+  run_id: string;
+  module: string;
+  status: 'PASS' | 'FAIL' | 'ERROR';
+  started_at: string;
+  finished_at: string;
+  duration_ms: number;
+  page_url: string;
+  data_source: string;
+  source_filter: string;
+  group_by?: string[];
+  group_by_labels?: string[];
+  include_source_dimension?: boolean;
+  db_source: string;
+  compare_fields: string[];
+  websocket_frame_count: number;
+  parsed_frame_index: number | null;
+  parsed_row_count: number;
+  websocket_parsed_row_count?: number;
+  safu_symbol_count: number;
+  db_symbol_count: number;
+  total_rows: number;
+  pass_rows: number;
+  fail_rows: number;
+  rows: SafuOverviewRow[];
+  failures: SafuOverviewRow[];
+  frame_samples: Array<{ index: number; size: number; type?: string; event?: string; sample: string; hex_prefix?: string }>;
+  artifact?: string;
+  message: string;
+  local_report?: LocalReport;
+  local_report_url?: string;
+}
+
 export interface AutomationDefinition {
   id: string;
   name: string;

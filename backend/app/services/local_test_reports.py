@@ -106,6 +106,32 @@ def write_safu_trade_records_test_report(result: dict[str, Any]) -> dict[str, st
     }
 
 
+def write_safu_overview_test_report(result: dict[str, Any]) -> dict[str, str]:
+    report_dir = _local_report_dir("safu-overview")
+    report_dir.mkdir(parents=True, exist_ok=True)
+
+    run_id = str(result.get("run_id") or "safu_overview")
+    filename = f"{_safe_filename(run_id)}.html"
+    report_path = report_dir / filename
+    latest_path = report_dir / "latest.html"
+    latest_json_path = report_dir / "latest.json"
+
+    html_content = _render_safu_overview_html(result)
+    report_path.write_text(html_content, encoding="utf-8")
+    shutil.copyfile(report_path, latest_path)
+    latest_json_path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    return {
+        "type": "safu_overview_html_report",
+        "path": str(report_path),
+        "latest_path": str(latest_path),
+        "latest_json_path": str(latest_json_path),
+        "host_path": _host_artifact_path(report_path),
+        "host_latest_path": _host_artifact_path(latest_path),
+        "host_latest_json_path": _host_artifact_path(latest_json_path),
+    }
+
+
 def write_latest_test_report(run: MonitorRun, monitor: Monitor, report: ReportSnapshot | None) -> dict[str, str] | None:
     if monitor.id != TIME_DECAY_MONITOR_ID:
         return None
@@ -269,6 +295,7 @@ def _render_safu_alter_html(payload: dict[str, Any]) -> str:
     failed = len([item for item in statuses if item.get("result") == "FAIL"])
     pass_rate = round((passed / total) * 100) if total else 0
     generated_at = datetime.utcnow().isoformat(timespec="seconds")
+    dimension_label = " + ".join(str(item) for item in (payload.get("group_by_labels") or payload.get("group_by") or [])) or "Symbol"
 
     return f"""<!doctype html>
 <html lang="zh-CN">
@@ -1189,6 +1216,181 @@ def _pagination_script() -> str:
   document.querySelectorAll('[data-paginated-table]').forEach(setupTable);
 }());
 </script>"""
+
+
+def _render_safu_overview_html(payload: dict[str, Any]) -> str:
+    rows = sorted(
+        list(payload.get("rows") or []),
+        key=lambda row: (0 if row.get("result") == "FAIL" else 1, str(row.get("symbol") or "")),
+    )
+    failures = [row for row in rows if row.get("result") != "PASS"]
+    total = len(rows)
+    passed = int(payload.get("pass_rows") or 0)
+    failed = int(payload.get("fail_rows") or 0)
+    pass_rate = round((passed / total) * 100) if total else 0
+    generated_at = datetime.utcnow().isoformat(timespec="seconds")
+
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Safu Overview Report - {_escape(payload.get("run_id"))}</title>
+  <style>
+    body {{ margin: 0; background: #f6f8fb; color: #172033; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif; }}
+    .page {{ max-width: 1480px; margin: 0 auto; padding: 28px; }}
+    .hero, .panel, .metric {{ background: #fff; border: 1px solid #e5eaf2; border-radius: 10px; box-shadow: 0 10px 30px rgba(15, 23, 42, .05); }}
+    .hero {{ padding: 24px; display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }}
+    h1, h2 {{ margin: 0; }}
+    h1 {{ font-size: 28px; }}
+    h2 {{ font-size: 18px; margin-bottom: 12px; }}
+    .muted {{ color: #667085; font-size: 13px; }}
+    .status {{ display: inline-flex; align-items: center; border-radius: 999px; padding: 5px 10px; font-size: 12px; font-weight: 800; }}
+    .status-PASS {{ background: #e9f8ef; color: #16794c; }}
+    .status-FAIL {{ background: #ffecec; color: #b42318; }}
+    .status-ERROR {{ background: #f1e8ff; color: #6a35c9; }}
+    .grid {{ display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }}
+    .metric {{ padding: 14px; }}
+    .metric span {{ display: block; color: #667085; font-size: 12px; }}
+    .metric strong {{ display: block; margin-top: 7px; font-size: 22px; }}
+    .panel {{ padding: 18px; margin-top: 16px; overflow: auto; }}
+    table {{ width: 100%; border-collapse: collapse; font-size: 12px; min-width: 1320px; }}
+    th, td {{ border-bottom: 1px solid #edf1f7; padding: 9px 8px; text-align: left; vertical-align: top; }}
+    th {{ color: #536074; background: #f8fafc; font-weight: 800; white-space: nowrap; }}
+    td.num, th.num {{ text-align: right; }}
+    .pair {{ display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 3px 7px; }}
+    .pair span {{ color: #667085; }}
+    .pair b {{ overflow-wrap: anywhere; }}
+    .pair-mismatch {{ color: #b42318; }}
+    .diffs {{ display: grid; gap: 5px; min-width: 220px; }}
+    .diff {{ padding: 6px 8px; border: 1px solid rgba(180, 35, 24, .18); border-radius: 6px; background: rgba(180, 35, 24, .045); }}
+    .diff strong {{ color: #b42318; display: block; margin-bottom: 3px; }}
+    .footer {{ margin: 20px 0 4px; color: #667085; font-size: 12px; }}
+    @media (max-width: 1100px) {{ .grid {{ grid-template-columns: repeat(2, minmax(0, 1fr)); }} .hero {{ display: block; }} }}
+  </style>
+</head>
+<body>
+  <main class="page">
+    <section class="hero">
+      <div>
+        <div class="muted">Allure-style Local HTML Report</div>
+        <h1>Safu Overview Report</h1>
+        <p class="muted">Run: {_escape(payload.get("run_id"))} · Generated: {_escape(generated_at)}</p>
+      </div>
+      <div><span class="status status-{_escape(payload.get("status"))}">{_escape(payload.get("status"))}</span></div>
+    </section>
+
+    <section class="grid">
+      {_metric("Test Cases", total)}
+      {_metric("Passed", passed)}
+      {_metric("Failed", failed)}
+      {_metric("Pass Rate", f"{pass_rate}%")}
+      {_metric("WS Frames", payload.get("websocket_frame_count", 0))}
+      {_metric("Duration", f"{payload.get('duration_ms', 0)}ms")}
+    </section>
+
+    <section class="panel">
+      <h2>Overview</h2>
+      <p class="muted">
+        Started: {_escape(payload.get("started_at"))} · Finished: {_escape(payload.get("finished_at"))} ·
+        Page: {_escape(payload.get("page_url"))} · Data Source: {_escape(payload.get("data_source"))}
+      </p>
+      <p class="muted">
+        对比维度：{_escape(dimension_label)}；字段：NET LOTS、LONG LOTS、SHORT LOTS、NET VOLUME、COMPANY P&amp;L。
+      </p>
+    </section>
+
+    <section class="panel">
+      <h2>Test Cases</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>结果</th><th>Symbol</th><th>Source</th>
+            <th class="num">NET LOTS</th><th class="num">LONG LOTS</th><th class="num">SHORT LOTS</th>
+            <th class="num">NET VOLUME</th><th class="num">COMPANY P&amp;L</th>
+            <th>字段差异</th><th>说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          {''.join(_safu_overview_case_row(row) for row in rows) or '<tr><td colspan="10" class="muted">暂无数据</td></tr>'}
+        </tbody>
+      </table>
+    </section>
+
+    <section class="panel">
+      <h2>Failure Details</h2>
+      <table>
+        <thead>
+          <tr><th>Symbol</th><th>Source</th><th>结果</th><th>字段差异</th><th>说明</th></tr>
+        </thead>
+        <tbody>
+          {''.join(_safu_overview_failure_row(row) for row in failures) or '<tr><td colspan="5" class="muted">暂无失败明细</td></tr>'}
+        </tbody>
+      </table>
+    </section>
+
+    <div class="footer">Local file generated by safu自动化测试.</div>
+  </main>
+</body>
+</html>"""
+
+
+def _safu_overview_case_row(row: dict[str, Any]) -> str:
+    return (
+        "<tr>"
+        f"<td><span class=\"status status-{_escape(row.get('result'))}\">{_escape(row.get('result'))}</span></td>"
+        f"<td>{_escape(row.get('symbol'))}</td>"
+        f"<td>{_escape(row.get('source'))}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'net_lots')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'long_lots')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'short_lots')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'net_volume')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'company_pnl')}</td>"
+        f"<td>{_overview_diffs(row.get('diffs') or [])}</td>"
+        f"<td>{_escape(row.get('message'))}</td>"
+        "</tr>"
+    )
+
+
+def _safu_overview_failure_row(row: dict[str, Any]) -> str:
+    return (
+        "<tr>"
+        f"<td>{_escape(row.get('symbol'))}</td>"
+        f"<td>{_escape(row.get('source'))}</td>"
+        f"<td><span class=\"status status-{_escape(row.get('result'))}\">{_escape(row.get('result'))}</span></td>"
+        f"<td>{_overview_diffs(row.get('diffs') or [])}</td>"
+        f"<td>{_escape(row.get('message'))}</td>"
+        "</tr>"
+    )
+
+
+def _overview_pair(row: dict[str, Any], field: str) -> str:
+    safu = (row.get("safu") or {}).get(field) if isinstance(row.get("safu"), dict) else None
+    db = (row.get("db") or {}).get(field) if isinstance(row.get("db"), dict) else None
+    mismatch = any(diff.get("field") == field for diff in (row.get("diffs") or []) if isinstance(diff, dict))
+    class_name = "pair pair-mismatch" if mismatch else "pair"
+    return (
+        f"<div class=\"{class_name}\">"
+        f"<span>Safu</span><b>{_escape(_format_number(safu))}</b>"
+        f"<span>DB</span><b>{_escape(_format_number(db))}</b>"
+        "</div>"
+    )
+
+
+def _overview_diffs(diffs: list[dict[str, Any]]) -> str:
+    if not diffs:
+        return "无"
+    items = []
+    for diff in diffs[:8]:
+        items.append(
+            "<div class=\"diff\">"
+            f"<strong>{_escape(diff.get('label') or diff.get('field'))}</strong>"
+            f"<span>Safu: {_escape(_format_number(diff.get('safu')))} / DB: {_escape(_format_number(diff.get('db')))} / Diff: {_escape(_format_number(diff.get('diff')))}</span>"
+            "</div>"
+        )
+    if len(diffs) > 8:
+        items.append(f"<div class=\"diff\"><strong>+{len(diffs) - 8}</strong></div>")
+    return f"<div class=\"diffs\">{''.join(items)}</div>"
 
 
 def _failure_row(row: dict[str, Any]) -> str:

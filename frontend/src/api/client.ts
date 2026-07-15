@@ -18,6 +18,7 @@ import type {
   MonitorTargets,
   ReportSnapshot,
   SafuAlterRun,
+  SafuOverviewRun,
   SafuTradeRecordsRun,
   TargetInventoryOverview,
   TimeDecayRiskhubJson,
@@ -169,6 +170,16 @@ export const api = {
     }),
   saveActiveTradersReport: (payload: ActiveTradersRun) =>
     request<SaveReportResponse>('/api/active-traders/report/save', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  runSafuOverview: (timeoutSeconds = 25, sourceFilter = 'ALL', groupBy: string[] = ['coreSym', 'source']) =>
+    request<SafuOverviewRun>('/api/safu-overview/run', {
+      method: 'POST',
+      body: JSON.stringify({ timeout_seconds: timeoutSeconds, source_filter: sourceFilter, group_by: groupBy }),
+    }),
+  saveSafuOverviewReport: (payload: SafuOverviewRun) =>
+    request<SaveReportResponse>('/api/safu-overview/report/save', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
