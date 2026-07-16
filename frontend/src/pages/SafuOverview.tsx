@@ -453,30 +453,31 @@ function DiffDetails({ row }: { row: SafuOverviewRow }) {
     <div className="overview-diff-panel">
       <div className="overview-diff-panel-head">
         <div>
-          <strong>{row.symbol} · 失败字段明细</strong>
-          <span>失败字段集中展示；主表只保留紧凑的失败数量。</span>
+          <strong>{row.symbol} / {row.source} · 失败字段明细</strong>
+          <span>只展示不一致字段；红色数值表示该项未通过。</span>
         </div>
         <div className="overview-diff-counts">
           <span className="overview-count overview-count-pass">{passedFields} 项通过</span>
           <span className="overview-count overview-count-fail">{row.diffs.length} 项失败</span>
         </div>
       </div>
-      <div className="overview-diff-grid">
-        {row.diffs.map((diff) => (
-          <div className="overview-diff-card" key={`${row.key}:${diff.field}`}>
-            <div className="overview-diff-card-title">
-              <strong>{diff.label || diff.field}</strong>
-              <span>{diff.comparison_mode === 'inverse_sign' ? '反向比较' : '直接比较'}</span>
-            </div>
-            <div className="overview-diff-values">
-              <div><span>Safu</span><b>{overviewDiffNumberCell(diff.safu, diff)}</b></div>
-              <div><span>DB</span><b>{overviewDiffNumberCell(diff.db, diff)}</b></div>
-              <div><span>比较差值</span><b>{overviewDiffNumberCell(diff.diff, diff)}</b></div>
-              <div><span>容差</span><b>{numberCell(diff.tolerance)}</b></div>
-            </div>
-            <p>{diff.message}</p>
-          </div>
-        ))}
+      <div className="overview-diff-sheet-wrap">
+        <table className="overview-diff-sheet">
+          <thead><tr><th>字段</th><th>Safu</th><th>DB</th><th>比较差值</th><th>容差</th><th>模式</th><th>说明</th></tr></thead>
+          <tbody>
+            {row.diffs.map((diff) => (
+              <tr key={`${row.key}:${diff.field}`}>
+                <td><strong>{diff.label || diff.field}</strong></td>
+                <td className="num fail-value">{overviewDiffNumberCell(diff.safu, diff)}</td>
+                <td className="num fail-value">{overviewDiffNumberCell(diff.db, diff)}</td>
+                <td className="num fail-value">{overviewDiffNumberCell(diff.diff, diff)}</td>
+                <td className="num">{numberCell(diff.tolerance)}</td>
+                <td>{diff.comparison_mode === 'inverse_sign' ? '反向比较' : '直接比较'}</td>
+                <td>{diff.message}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
       </div>
     </div>
   );
@@ -486,8 +487,8 @@ function ComparisonSummary({ row }: { row: SafuOverviewRow }) {
   const failed = row.diffs?.length || 0;
   return (
     <div className={failed ? 'overview-comparison-summary overview-comparison-summary-fail' : 'overview-comparison-summary overview-comparison-summary-pass'}>
-      <strong>{failed ? `${failed} 项失败` : '全部通过'}</strong>
-      <span>{failed ? '展开查看详情' : '字段值一致'}</span>
+      <strong>{failed ? `${failed} FAIL` : 'PASS'}</strong>
+      <span>{failed ? '展开明细' : '全部一致'}</span>
     </div>
   );
 }

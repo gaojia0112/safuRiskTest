@@ -4711,6 +4711,191 @@ a {
   line-height: 1.45;
 }
 
+/* Safu Overview uses a compact report-sheet treatment inspired by the source Overview grid. */
+.safu-overview-page .safu-overview-table .ant-table-container {
+  border: 1px solid #cfdad7;
+  border-radius: 4px;
+}
+
+.safu-overview-page .safu-overview-table .ant-table-thead > tr > th {
+  padding: 6px 7px;
+  border-right: 1px solid #c9d7d3;
+  border-bottom: 1px solid #b8cbc5;
+  background: #e6f3f0 !important;
+  color: #158477;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.15;
+  text-transform: uppercase;
+}
+
+.safu-overview-page .safu-overview-table .ant-table-tbody > tr > td {
+  padding: 5px 7px;
+  border-right: 1px solid #d9e1df;
+  border-bottom: 1px solid #d9e1df;
+  background: #fff;
+  font-size: 11px;
+}
+
+.safu-overview-page .safu-overview-table .ant-table-tbody > tr:nth-child(even) > td,
+.safu-overview-page .safu-overview-table .ant-table-tbody > tr:nth-child(even) > td.ant-table-cell-fix-left,
+.safu-overview-page .safu-overview-table .ant-table-tbody > tr:nth-child(even) > td.ant-table-cell-fix-right {
+  background: #fffbed;
+}
+
+.safu-overview-page .safu-overview-table .ant-table-tbody > tr:hover > td,
+.safu-overview-page .safu-overview-table .ant-table-tbody > tr:hover > td.ant-table-cell-fix-left,
+.safu-overview-page .safu-overview-table .ant-table-tbody > tr:hover > td.ant-table-cell-fix-right {
+  background: #eef8f5 !important;
+}
+
+.safu-overview-page .safu-overview-table .compare-pair {
+  grid-template-columns: 28px minmax(0, 1fr);
+  gap: 1px 5px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.safu-overview-page .safu-overview-table .compare-pair span {
+  color: #77908a;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.safu-overview-page .safu-overview-table .compare-pair b {
+  color: #28413c;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.safu-overview-page .safu-overview-table .compare-pair-mismatch span,
+.safu-overview-page .safu-overview-table .compare-pair-mismatch b {
+  color: #e11d2e;
+}
+
+.safu-overview-page .safu-overview-table .ant-table-tbody > tr.overview-row-fail > td:first-child,
+.safu-overview-page .safu-overview-table .ant-table-tbody > tr.overview-row-pass > td:first-child {
+  box-shadow: none;
+}
+
+.overview-comparison-summary {
+  gap: 1px;
+  padding: 2px 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.overview-comparison-summary strong {
+  font-size: 11px;
+}
+
+.overview-comparison-summary span {
+  font-size: 9px;
+}
+
+.overview-comparison-summary-fail {
+  color: #e11d2e;
+}
+
+.overview-comparison-summary-pass {
+  color: #16875a;
+}
+
+.safu-overview-table .ant-table-expanded-row > td {
+  background: #f8faf9 !important;
+}
+
+.overview-diff-panel {
+  padding: 10px 14px 14px;
+  border-top: 2px solid #3b9388;
+}
+
+.overview-diff-panel-head {
+  margin-bottom: 8px;
+}
+
+.overview-diff-panel-head strong {
+  color: #205e57;
+  font-size: 12px;
+}
+
+.overview-count {
+  padding: 2px 7px;
+  border: 1px solid;
+  border-radius: 3px;
+  background: transparent;
+  font-size: 10px !important;
+}
+
+.overview-count-pass {
+  border-color: #9bcbbc;
+  color: #16875a !important;
+}
+
+.overview-count-fail {
+  border-color: #efb2b8;
+  color: #d51f31 !important;
+}
+
+.overview-diff-sheet-wrap {
+  overflow-x: auto;
+  border: 1px solid #cfdad7;
+  border-radius: 3px;
+  background: #fff;
+}
+
+.overview-diff-sheet {
+  width: 100%;
+  min-width: 980px;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.overview-diff-sheet th,
+.overview-diff-sheet td {
+  padding: 6px 8px;
+  border-right: 1px solid #d9e1df;
+  border-bottom: 1px solid #d9e1df;
+  color: #334b46;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.overview-diff-sheet th {
+  background: #e6f3f0;
+  color: #158477;
+  font-size: 10px;
+  font-weight: 800;
+  text-align: left;
+  text-transform: uppercase;
+}
+
+.overview-diff-sheet tbody tr:nth-child(even) td {
+  background: #fffbed;
+}
+
+.overview-diff-sheet th:nth-child(1) { width: 170px; }
+.overview-diff-sheet th:nth-child(2),
+.overview-diff-sheet th:nth-child(3),
+.overview-diff-sheet th:nth-child(4) { width: 130px; }
+.overview-diff-sheet th:nth-child(5) { width: 90px; }
+.overview-diff-sheet th:nth-child(6) { width: 90px; }
+
+.overview-diff-sheet .num {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.overview-diff-sheet .fail-value,
+.overview-diff-sheet td:first-child strong {
+  color: #e11d2e;
+}
+
 .safu-overview-page .safu-overview-table .field-diff-list {
   gap: 3px;
 }
