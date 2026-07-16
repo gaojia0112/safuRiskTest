@@ -371,6 +371,8 @@ function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOve
         loading={loading}
         dataSource={rows}
         tableLayout="fixed"
+        scroll={{ x: 2180 }}
+        rowClassName={(row) => (row.result === 'PASS' ? 'overview-row-pass' : 'overview-row-fail')}
         pagination={{
           total: rows.length,
           pageSize,
@@ -383,23 +385,22 @@ function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOve
           rowExpandable: (row) => row.diffs.length > 0,
         }}
         columns={[
-          { title: '结果', dataIndex: 'result', width: 70, render: (value: string) => <StatusBadge status={value} /> },
-          { title: 'Symbol', dataIndex: 'symbol', width: 96, ellipsis: true },
-          { title: 'Source', dataIndex: 'source', width: 76, ellipsis: true, render: textCell },
-          { title: 'NET LOTS', align: 'right' as const, render: (_value, row) => metricPair(row, 'net_lots') },
-          { title: 'LONG LOTS', align: 'right' as const, render: (_value, row) => metricPair(row, 'long_lots') },
-          { title: 'SHORT LOTS', align: 'right' as const, render: (_value, row) => metricPair(row, 'short_lots') },
-          { title: 'NET VOLUME', align: 'right' as const, render: (_value, row) => metricPair(row, 'net_volume') },
-          { title: 'COMPANY P&L', align: 'right' as const, render: (_value, row) => metricPair(row, 'company_pnl') },
-          { title: 'MARKET VOLUME USD', align: 'right' as const, render: (_value, row) => metricPair(row, 'market_volume_usd') },
-          { title: 'LAST QUOTE', align: 'right' as const, render: (_value, row) => metricPair(row, 'last_quote') },
-          { title: 'CLOSE LOTS', align: 'right' as const, render: (_value, row) => metricPair(row, 'close_lots') },
-          { title: 'UNREALISED EOD', align: 'right' as const, render: (_value, row) => metricPair(row, 'unrealised_eod') },
-          { title: 'REALISED EOD', align: 'right' as const, render: (_value, row) => metricPair(row, 'realised_eod') },
-          { title: 'REALISED MT', align: 'right' as const, render: (_value, row) => metricPair(row, 'realised_mt') },
-          { title: 'VOLUME TRADED USD', align: 'right' as const, render: (_value, row) => metricPair(row, 'volume_traded_usd') },
-          { title: '字段差异', dataIndex: 'diffs', width: 132, render: diffSummary },
-          { title: '说明', dataIndex: 'message', width: 82, ellipsis: true },
+          { title: '结果', dataIndex: 'result', width: 82, fixed: 'left', render: (value: string) => <StatusBadge status={value} /> },
+          { title: 'Symbol', dataIndex: 'symbol', width: 125, fixed: 'left', ellipsis: true },
+          { title: 'Source', dataIndex: 'source', width: 92, fixed: 'left', ellipsis: true, render: textCell },
+          { title: 'NET LOTS', width: 120, align: 'right' as const, render: (_value, row) => metricPair(row, 'net_lots') },
+          { title: 'LONG LOTS', width: 120, align: 'right' as const, render: (_value, row) => metricPair(row, 'long_lots') },
+          { title: 'SHORT LOTS', width: 120, align: 'right' as const, render: (_value, row) => metricPair(row, 'short_lots') },
+          { title: 'NET VOLUME', width: 130, align: 'right' as const, render: (_value, row) => metricPair(row, 'net_volume') },
+          { title: 'COMPANY P&L', width: 140, align: 'right' as const, render: (_value, row) => metricPair(row, 'company_pnl') },
+          { title: 'MARKET VOLUME USD', width: 155, align: 'right' as const, render: (_value, row) => metricPair(row, 'market_volume_usd') },
+          { title: 'LAST QUOTE', width: 125, align: 'right' as const, render: (_value, row) => metricPair(row, 'last_quote') },
+          { title: 'CLOSE LOTS', width: 120, align: 'right' as const, render: (_value, row) => metricPair(row, 'close_lots') },
+          { title: 'UNREALISED EOD', width: 145, align: 'right' as const, render: (_value, row) => metricPair(row, 'unrealised_eod') },
+          { title: 'REALISED EOD', width: 140, align: 'right' as const, render: (_value, row) => metricPair(row, 'realised_eod') },
+          { title: 'REALISED MT', width: 130, align: 'right' as const, render: (_value, row) => metricPair(row, 'realised_mt') },
+          { title: 'VOLUME TRADED USD', width: 155, align: 'right' as const, render: (_value, row) => metricPair(row, 'volume_traded_usd') },
+          { title: '对比概览', dataIndex: 'diffs', width: 135, fixed: 'right', render: (_diffs, row) => <ComparisonSummary row={row} /> },
         ]}
       />
     </div>
@@ -446,45 +447,56 @@ function ComparePair({
 }
 
 function DiffDetails({ row }: { row: SafuOverviewRow }) {
+  const totalFields = Object.keys(OVERVIEW_FIELD_LABELS).length;
+  const passedFields = Math.max(0, totalFields - row.diffs.length);
   return (
-    <Table
-      size="small"
-      rowKey={(diff) => `${row.key}:${diff.field}`}
-      dataSource={row.diffs}
-      pagination={false}
-      tableLayout="fixed"
-      columns={[
-        { title: '字段', dataIndex: 'label', width: 160 },
-        { title: 'Safu', dataIndex: 'safu', width: 160, align: 'right' as const, render: (value, diff: SafuOverviewDiff) => overviewDiffNumberCell(value, diff) },
-        { title: 'DB', dataIndex: 'db', width: 160, align: 'right' as const, render: (value, diff: SafuOverviewDiff) => overviewDiffNumberCell(value, diff) },
-        { title: 'Diff', dataIndex: 'diff', width: 160, align: 'right' as const, render: (value, diff: SafuOverviewDiff) => overviewDiffNumberCell(value, diff) },
-        { title: 'Tolerance', dataIndex: 'tolerance', width: 120, align: 'right' as const, render: numberCell },
-        { title: '说明', dataIndex: 'message' },
-      ]}
-    />
-  );
-}
-
-function diffSummary(diffs: SafuOverviewDiff[]) {
-  if (!diffs?.length) return '无';
-  const visibleDiffs = diffs.slice(0, 4);
-  const hiddenCount = Math.max(0, diffs.length - visibleDiffs.length);
-  return (
-    <div className="field-diff-list">
-      {visibleDiffs.map((diff) => (
-        <div className="field-diff-item" key={diff.field}>
-          <strong>{diff.label || diff.field}</strong>
-          <span>Diff {overviewDiffNumberCell(diff.diff, diff)}</span>
+    <div className="overview-diff-panel">
+      <div className="overview-diff-panel-head">
+        <div>
+          <strong>{row.symbol} · 失败字段明细</strong>
+          <span>失败字段集中展示；主表只保留紧凑的失败数量。</span>
         </div>
-      ))}
-      {hiddenCount ? (
-        <div className="field-diff-item field-diff-more">
-          <strong>+{hiddenCount}</strong>
+        <div className="overview-diff-counts">
+          <span className="overview-count overview-count-pass">{passedFields} 项通过</span>
+          <span className="overview-count overview-count-fail">{row.diffs.length} 项失败</span>
         </div>
-      ) : null}
+      </div>
+      <div className="overview-diff-grid">
+        {row.diffs.map((diff) => (
+          <div className="overview-diff-card" key={`${row.key}:${diff.field}`}>
+            <div className="overview-diff-card-title">
+              <strong>{diff.label || diff.field}</strong>
+              <span>{diff.comparison_mode === 'inverse_sign' ? '反向比较' : '直接比较'}</span>
+            </div>
+            <div className="overview-diff-values">
+              <div><span>Safu</span><b>{overviewDiffNumberCell(diff.safu, diff)}</b></div>
+              <div><span>DB</span><b>{overviewDiffNumberCell(diff.db, diff)}</b></div>
+              <div><span>比较差值</span><b>{overviewDiffNumberCell(diff.diff, diff)}</b></div>
+              <div><span>容差</span><b>{numberCell(diff.tolerance)}</b></div>
+            </div>
+            <p>{diff.message}</p>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
+
+function ComparisonSummary({ row }: { row: SafuOverviewRow }) {
+  const failed = row.diffs?.length || 0;
+  return (
+    <div className={failed ? 'overview-comparison-summary overview-comparison-summary-fail' : 'overview-comparison-summary overview-comparison-summary-pass'}>
+      <strong>{failed ? `${failed} 项失败` : '全部通过'}</strong>
+      <span>{failed ? '展开查看详情' : '字段值一致'}</span>
+    </div>
+  );
+}
+
+const OVERVIEW_FIELD_LABELS: Record<string, string> = {
+  net_lots: 'NET LOTS', long_lots: 'LONG LOTS', short_lots: 'SHORT LOTS', net_volume: 'NET VOLUME',
+  company_pnl: 'COMPANY P&L', market_volume_usd: 'MARKET VOLUME USD', last_quote: 'LAST QUOTE', close_lots: 'CLOSE LOTS',
+  unrealised_eod: 'UNREALISED EOD', realised_eod: 'REALISED EOD', realised_mt: 'REALISED MT', volume_traded_usd: 'VOLUME TRADED USD',
+};
 
 function hasDiff(row: SafuOverviewRow, field: string) {
   return (row.diffs || []).some((diff) => diff.field === field);
