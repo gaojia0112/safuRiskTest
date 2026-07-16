@@ -395,6 +395,7 @@ function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOve
           { title: 'LAST QUOTE', align: 'right' as const, render: (_value, row) => metricPair(row, 'last_quote') },
           { title: 'CLOSE LOTS', align: 'right' as const, render: (_value, row) => metricPair(row, 'close_lots') },
           { title: 'UNREALISED EOD', align: 'right' as const, render: (_value, row) => metricPair(row, 'unrealised_eod') },
+          { title: 'REALISED EOD', align: 'right' as const, render: (_value, row) => metricPair(row, 'realised_eod') },
           { title: 'REALISED MT', align: 'right' as const, render: (_value, row) => metricPair(row, 'realised_mt') },
           { title: 'VOLUME TRADED USD', align: 'right' as const, render: (_value, row) => metricPair(row, 'volume_traded_usd') },
           { title: '字段差异', dataIndex: 'diffs', width: 132, render: diffSummary },
@@ -405,7 +406,7 @@ function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOve
   );
 }
 
-function metricPair(row: SafuOverviewRow, field: keyof Pick<SafuOverviewMetrics, 'net_lots' | 'long_lots' | 'short_lots' | 'net_volume' | 'market_volume_usd' | 'last_quote' | 'close_lots' | 'unrealised_eod' | 'realised_mt' | 'volume_traded_usd' | 'company_pnl'>) {
+function metricPair(row: SafuOverviewRow, field: keyof Pick<SafuOverviewMetrics, 'net_lots' | 'long_lots' | 'short_lots' | 'net_volume' | 'market_volume_usd' | 'last_quote' | 'close_lots' | 'unrealised_eod' | 'realised_eod' | 'realised_mt' | 'volume_traded_usd' | 'company_pnl'>) {
   const valueFormatter = field === 'realised_mt' || field === 'volume_traded_usd' ? fixedTwoDecimalCell : numberCell;
   return (
     <ComparePair

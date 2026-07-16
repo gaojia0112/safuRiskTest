@@ -1309,12 +1309,12 @@ def _render_safu_overview_html(payload: dict[str, Any]) -> str:
           <tr>
             <th>结果</th><th>Symbol</th><th>Source</th>
             <th class="num">NET LOTS</th><th class="num">LONG LOTS</th><th class="num">SHORT LOTS</th>
-            <th class="num">NET VOLUME</th><th class="num">COMPANY P&amp;L</th><th class="num">MARKET VOLUME USD</th><th class="num">LAST QUOTE</th><th class="num">CLOSE LOTS</th><th class="num">UNREALISED EOD</th><th class="num">REALISED MT</th><th class="num">VOLUME TRADED USD</th>
+            <th class="num">NET VOLUME</th><th class="num">COMPANY P&amp;L</th><th class="num">MARKET VOLUME USD</th><th class="num">LAST QUOTE</th><th class="num">CLOSE LOTS</th><th class="num">UNREALISED EOD</th><th class="num">REALISED EOD</th><th class="num">REALISED MT</th><th class="num">VOLUME TRADED USD</th>
             <th>字段差异</th><th>说明</th>
           </tr>
         </thead>
         <tbody>
-          {''.join(_safu_overview_case_row(row) for row in rows) or '<tr><td colspan="16" class="muted">暂无数据</td></tr>'}
+          {''.join(_safu_overview_case_row(row) for row in rows) or '<tr><td colspan="17" class="muted">暂无数据</td></tr>'}
         </tbody>
       </table>
     </section>
@@ -1352,6 +1352,7 @@ def _safu_overview_case_row(row: dict[str, Any]) -> str:
         f"<td class=\"num\">{_overview_pair(row, 'last_quote')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'close_lots')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'unrealised_eod')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'realised_eod')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'realised_mt')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'volume_traded_usd')}</td>"
         f"<td>{_overview_diffs(row.get('diffs') or [])}</td>"

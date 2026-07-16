@@ -25,8 +25,8 @@ from app.services.safu_trade_records_compare import mt5_db_host, mt5_db_name, mt
 from app.services.target_resolver import _SafuriskSyncClient, _extract_rows, _raise_for_safurisk_business_error
 
 
-COMPARE_FIELDS = ["net_lots", "long_lots", "short_lots", "net_volume", "market_volume_usd", "last_quote", "close_lots", "unrealised_eod", "realised_mt", "volume_traded_usd", "company_pnl"]
-INVERSE_SIGN_COMPARE_FIELDS = {"net_lots", "net_volume", "market_volume_usd", "unrealised_eod", "realised_mt"}
+COMPARE_FIELDS = ["net_lots", "long_lots", "short_lots", "net_volume", "market_volume_usd", "last_quote", "close_lots", "unrealised_eod", "realised_eod", "realised_mt", "volume_traded_usd", "company_pnl"]
+INVERSE_SIGN_COMPARE_FIELDS = {"net_lots", "net_volume", "market_volume_usd", "unrealised_eod", "realised_eod", "realised_mt"}
 FIELD_LABELS = {
     "net_lots": "NET LOTS",
     "long_lots": "LONG LOTS",
@@ -36,6 +36,7 @@ FIELD_LABELS = {
     "last_quote": "LAST QUOTE",
     "close_lots": "CLOSE LOTS",
     "unrealised_eod": "UNREALISED EOD",
+    "realised_eod": "REALISED EOD",
     "realised_mt": "REALISED MT",
     "volume_traded_usd": "VOLUME TRADED USD",
     "company_pnl": "COMPANY P&L",
@@ -49,6 +50,7 @@ FIELD_TOLERANCES = {
     "last_quote": 0.01,
     "close_lots": 0.0001,
     "unrealised_eod": 0.01,
+    "realised_eod": 0.01,
     "realised_mt": 0.01,
     "volume_traded_usd": 0.01,
     "company_pnl": 0.01,
@@ -74,6 +76,7 @@ FIELD_ALIASES = {
     "last_quote": ["lastQuote", "last_quote", "LAST QUOTE", "Last Quote"],
     "close_lots": ["closeLots", "close_lots", "CLOSE LOTS", "Close Lots"],
     "unrealised_eod": ["unrealisedEod", "unrealizedEod", "unrealised_eod", "unrealized_eod", "UNREALISED EOD", "UNREALIZED EOD"],
+    "realised_eod": ["realisedEod", "realizedEod", "realised_eod", "realized_eod", "REALISED EOD", "REALIZED EOD"],
     "realised_mt": ["realisedMt", "realizedMt", "realised_mt", "realized_mt", "REALISED MT", "REALIZED MT"],
     "volume_traded_usd": ["volumeTradedUsd", "volumeTradedUSD", "volume_traded_usd", "VOLUME TRADED USD", "Volume Traded USD"],
     "company_pnl": [
@@ -462,6 +465,7 @@ def decode_overview_protobuf_rows(payload: bytes) -> list[dict[str, Any]]:
                 "last_quote": number_or_none(fields.get(27)),
                 "close_lots": number_or_none(fields.get(28)),
                 "unrealised_eod": number_or_none(fields.get(21)),
+                "realised_eod": number_or_none(fields.get(22)),
                 "realised_mt": number_or_none(fields.get(24)),
                 "volume_traded_usd": number_or_none(fields.get(25)),
                 "company_pnl": number_or_none(fields.get(29)),
@@ -856,6 +860,7 @@ def aggregate_safu_rows(rows: list[dict[str, Any]], *, include_source_dimension:
                 "last_quote": 0.0,
                 "close_lots": 0.0,
                 "unrealised_eod": 0.0,
+                "realised_eod": 0.0,
                 "realised_mt": 0.0,
                 "volume_traded_usd": 0.0,
                 "company_pnl": 0.0,
@@ -913,6 +918,14 @@ def fetch_mt4_symbol_summary(*, include_source_dimension: bool) -> dict[str, dic
     summary = attach_unrealised_eod(
         summary,
         fetch_postgres_unrealised_eod_summary(
+            mt_server=41,
+            source=SOURCE_MT4,
+            include_source_dimension=include_source_dimension,
+        ),
+    )
+    summary = attach_realised_eod(
+        summary,
+        fetch_postgres_realised_eod_summary(
             mt_server=41,
             source=SOURCE_MT4,
             include_source_dimension=include_source_dimension,
@@ -976,6 +989,14 @@ def fetch_mt5_symbol_summary(*, include_source_dimension: bool) -> dict[str, dic
             include_source_dimension=include_source_dimension,
         ),
     )
+    summary = attach_realised_eod(
+        summary,
+        fetch_postgres_realised_eod_summary(
+            mt_server=51,
+            source=SOURCE_MT5,
+            include_source_dimension=include_source_dimension,
+        ),
+    )
     summary = attach_realised_mt(
         summary,
         fetch_postgres_realised_mt_summary(
@@ -1013,6 +1034,7 @@ def merge_symbol_summaries(*summaries: dict[str, dict[str, Any]]) -> dict[str, d
                     "last_quote": 0.0,
                     "close_lots": 0.0,
                     "unrealised_eod": 0.0,
+                    "realised_eod": 0.0,
                     "realised_mt": 0.0,
                     "volume_traded_usd": 0.0,
                     "company_pnl": 0.0,
@@ -1126,6 +1148,7 @@ def normalize_db_row(row: dict[str, Any], source: str) -> dict[str, Any]:
         "last_quote": None,
         "close_lots": None,
         "unrealised_eod": None,
+        "realised_eod": None,
         "realised_mt": 0.0,
         "volume_traded_usd": 0.0,
         "company_pnl": round(number_or_none(row.get("company_pnl")) or 0.0, 4),
@@ -1264,6 +1287,140 @@ def attach_unrealised_eod(
         row["unrealised_eod_invalid_order_count"] = unrealised.get("invalid_order_count")
         row["unrealised_eod_calculated_at"] = unrealised.get("calculated_at")
     return summary
+
+
+def attach_realised_eod(
+    summary: dict[str, dict[str, Any]],
+    realised_rows: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    for key, row in summary.items():
+        realised = realised_rows.get(key)
+        if realised is None:
+            row["realised_eod"] = None
+            row["realised_eod_invalid_order_count"] = None
+            continue
+        row["realised_eod"] = realised.get("realised_eod")
+        row["realised_eod_invalid_order_count"] = realised.get("invalid_order_count")
+        row["realised_eod_calculated_at"] = realised.get("calculated_at")
+    return summary
+
+
+def fetch_postgres_realised_eod_summary(
+    *,
+    mt_server: int,
+    source: str,
+    include_source_dimension: bool,
+) -> dict[str, dict[str, Any]]:
+    symbol_tables = {41: "base_symbol_41", 51: "base_symbol_51"}
+    symbol_table = symbol_tables.get(mt_server)
+    if symbol_table is None:
+        raise ValueError(f"Unsupported Realised EOD MT server: {mt_server}")
+
+    with psycopg.connect(
+        host=settings.safu_test_db_host,
+        port=settings.safu_test_db_port,
+        dbname=settings.safu_test_db_name,
+        user=settings.safu_test_db_user,
+        password=settings.safu_test_db_password,
+        connect_timeout=20,
+        row_factory=dict_row,
+    ) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(postgres_realised_eod_sql(mt_server=mt_server, symbol_table=symbol_table))
+            rows = cursor.fetchall()
+
+    result: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        symbol = text_or_empty(row.get("symbol")).strip()
+        if not symbol:
+            continue
+        key = overview_compare_key(symbol, source if include_source_dimension else None)
+        result[key] = {
+            "realised_eod": rounded_or_none(row.get("realised_eod"), 6),
+            "invalid_order_count": int(row.get("invalid_order_count") or 0),
+            "calculated_at": text_or_empty(row.get("calculated_at")),
+        }
+    return result
+
+
+def postgres_realised_eod_sql(*, mt_server: int, symbol_table: str) -> str:
+    return f"""
+        with params as (
+            select todaytz()::date as business_date,
+                   clock_timestamp() as calculated_at
+        ),
+        orders as (
+            select
+                coalesce(c.core_sym, sc.core_sym, c.symbol) as core_sym,
+                c.cmd,
+                case when c.cent = 1 then c.profit / 100.0 else c.profit end as profit,
+                c.open_time,
+                c.open_price,
+                c.close_price,
+                case when c.cent = 1 then c.volume / 100.0 else c.volume end as volume_lots,
+                s.contract_size,
+                tl.rate as exchange_usd,
+                daily_quote.bid as last_bid,
+                daily_quote.ask as last_ask,
+                p.business_date,
+                p.calculated_at,
+                c.open_time < p.business_date as is_cross_day
+            from public.base_close_today c
+            cross join params p
+            left join public.{symbol_table} s
+              on s.symbol = c.symbol
+            left join public.mv_symbol_configs sc
+              on sc.mt_server = c.mt_server
+             and sc.symbol = c.symbol
+            left join public.t_tick_last tl
+              on tl.symbol = c.symbol
+            left join lateral (
+                select q.bid, q.ask
+                from public.t_tick_daily_quote q
+                where q.symbol = c.symbol
+                  and q.quote_date < p.business_date
+                order by q.quote_date desc
+                limit 1
+            ) daily_quote on true
+            where c.mt_server = {mt_server}
+              and c.cmd in (0, 1)
+              and coalesce(c.exclude, 0) = 0
+              and c.close_time >= p.business_date
+              and c.close_time < p.business_date + 1
+        ),
+        detail as (
+            select
+                *,
+                case
+                    when profit = 0 and close_price <> open_price then null
+                    when not is_cross_day then null
+                    when close_price is null then 'missing_close_price'
+                    when volume_lots is null then 'missing_volume'
+                    when contract_size is null then 'missing_contract_size'
+                    when exchange_usd is null then 'missing_exchange_rate'
+                    when last_bid is null or last_ask is null then 'missing_last_daily_quote'
+                    else null
+                end as data_issue,
+                case
+                    when profit = 0 and close_price <> open_price then 0
+                    when not is_cross_day then profit
+                    when cmd = 0 then (close_price - last_bid) * volume_lots * contract_size * exchange_usd
+                    when cmd = 1 then (last_ask - close_price) * volume_lots * contract_size * exchange_usd
+                end as realised_eod
+            from orders
+        )
+        select
+            core_sym as symbol,
+            min(calculated_at) as calculated_at,
+            count(*) filter (where data_issue is not null) as invalid_order_count,
+            case
+                when count(*) filter (where data_issue is not null) > 0 then null
+                else sum(realised_eod)
+            end as realised_eod
+        from detail
+        group by core_sym
+        order by core_sym
+    """
 
 
 def attach_realised_mt(
@@ -1826,7 +1983,7 @@ def compare_symbol_rows(safu: dict[str, Any] | None, db: dict[str, Any] | None) 
         db_raw_value = number_or_none(db.get(field))
         if field == "net_volume" and db_raw_value is None:
             continue
-        if field in {"market_volume_usd", "last_quote", "close_lots", "unrealised_eod", "realised_mt", "volume_traded_usd"} and db_raw_value is None:
+        if field in {"market_volume_usd", "last_quote", "close_lots", "unrealised_eod", "realised_eod", "realised_mt", "volume_traded_usd"} and db_raw_value is None:
             comparison_mode = "inverse_sign" if field in INVERSE_SIGN_COMPARE_FIELDS else "direct"
             diffs.append(
                 {

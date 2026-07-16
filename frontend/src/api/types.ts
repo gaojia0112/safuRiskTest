@@ -424,6 +424,7 @@ export interface SafuOverviewMetrics {
   last_quote: number | null;
   close_lots: number | null;
   unrealised_eod: number | null;
+  realised_eod: number | null;
   realised_mt: number | null;
   volume_traded_usd: number | null;
   company_pnl: number;
