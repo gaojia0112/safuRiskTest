@@ -390,6 +390,9 @@ function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOve
           { title: 'LONG LOTS', align: 'right' as const, render: (_value, row) => metricPair(row, 'long_lots') },
           { title: 'SHORT LOTS', align: 'right' as const, render: (_value, row) => metricPair(row, 'short_lots') },
           { title: 'NET VOLUME', align: 'right' as const, render: (_value, row) => metricPair(row, 'net_volume') },
+          { title: 'MARKET VOLUME USD', align: 'right' as const, render: (_value, row) => metricPair(row, 'market_volume_usd') },
+          { title: 'LAST QUOTE', align: 'right' as const, render: (_value, row) => metricPair(row, 'last_quote') },
+          { title: 'CLOSE LOTS', align: 'right' as const, render: (_value, row) => metricPair(row, 'close_lots') },
           { title: 'UNREALISED EOD', align: 'right' as const, render: (_value, row) => metricPair(row, 'unrealised_eod') },
           { title: 'REALISED MT', align: 'right' as const, render: (_value, row) => metricPair(row, 'realised_mt') },
           { title: 'VOLUME TRADED USD', align: 'right' as const, render: (_value, row) => metricPair(row, 'volume_traded_usd') },
@@ -402,7 +405,7 @@ function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOve
   );
 }
 
-function metricPair(row: SafuOverviewRow, field: keyof Pick<SafuOverviewMetrics, 'net_lots' | 'long_lots' | 'short_lots' | 'net_volume' | 'unrealised_eod' | 'realised_mt' | 'volume_traded_usd' | 'company_pnl'>) {
+function metricPair(row: SafuOverviewRow, field: keyof Pick<SafuOverviewMetrics, 'net_lots' | 'long_lots' | 'short_lots' | 'net_volume' | 'market_volume_usd' | 'last_quote' | 'close_lots' | 'unrealised_eod' | 'realised_mt' | 'volume_traded_usd' | 'company_pnl'>) {
   const valueFormatter = field === 'realised_mt' || field === 'volume_traded_usd' ? fixedTwoDecimalCell : numberCell;
   return (
     <ComparePair
@@ -554,7 +557,7 @@ function loadStoredResult(): SafuOverviewRun | null {
     const parsed = JSON.parse(raw) as Partial<SafuOverviewRun>;
     if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.rows)) return null;
     const compareFields = Array.isArray(parsed.compare_fields) ? parsed.compare_fields : [];
-    if (!compareFields.includes('UNREALISED EOD') || !compareFields.includes('REALISED MT') || !compareFields.includes('VOLUME TRADED USD')) return null;
+    if (!compareFields.includes('MARKET VOLUME USD') || !compareFields.includes('LAST QUOTE') || !compareFields.includes('CLOSE LOTS')) return null;
     return parsed as SafuOverviewRun;
   } catch {
     return null;

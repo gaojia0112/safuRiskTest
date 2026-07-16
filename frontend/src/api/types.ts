@@ -420,6 +420,9 @@ export interface SafuOverviewMetrics {
   long_lots: number;
   short_lots: number;
   net_volume: number;
+  market_volume_usd: number | null;
+  last_quote: number | null;
+  close_lots: number | null;
   unrealised_eod: number | null;
   realised_mt: number | null;
   volume_traded_usd: number | null;

@@ -25,13 +25,16 @@ from app.services.safu_trade_records_compare import mt5_db_host, mt5_db_name, mt
 from app.services.target_resolver import _SafuriskSyncClient, _extract_rows, _raise_for_safurisk_business_error
 
 
-COMPARE_FIELDS = ["net_lots", "long_lots", "short_lots", "net_volume", "unrealised_eod", "realised_mt", "volume_traded_usd", "company_pnl"]
-INVERSE_SIGN_COMPARE_FIELDS = {"net_lots", "net_volume", "unrealised_eod", "realised_mt"}
+COMPARE_FIELDS = ["net_lots", "long_lots", "short_lots", "net_volume", "market_volume_usd", "last_quote", "close_lots", "unrealised_eod", "realised_mt", "volume_traded_usd", "company_pnl"]
+INVERSE_SIGN_COMPARE_FIELDS = {"net_lots", "net_volume", "market_volume_usd", "unrealised_eod", "realised_mt"}
 FIELD_LABELS = {
     "net_lots": "NET LOTS",
     "long_lots": "LONG LOTS",
     "short_lots": "SHORT LOTS",
     "net_volume": "NET VOLUME",
+    "market_volume_usd": "MARKET VOLUME USD",
+    "last_quote": "LAST QUOTE",
+    "close_lots": "CLOSE LOTS",
     "unrealised_eod": "UNREALISED EOD",
     "realised_mt": "REALISED MT",
     "volume_traded_usd": "VOLUME TRADED USD",
@@ -42,6 +45,9 @@ FIELD_TOLERANCES = {
     "long_lots": 0.0001,
     "short_lots": 0.0001,
     "net_volume": 0.01,
+    "market_volume_usd": 0.01,
+    "last_quote": 0.01,
+    "close_lots": 0.0001,
     "unrealised_eod": 0.01,
     "realised_mt": 0.01,
     "volume_traded_usd": 0.01,
@@ -64,6 +70,9 @@ FIELD_ALIASES = {
     "long_lots": ["longLots", "long_lots", "LONG LOTS", "Long Lots", "long lots", "buyLots", "buy_lots"],
     "short_lots": ["shortLots", "short_lots", "SHORT LOTS", "Short Lots", "short lots", "sellLots", "sell_lots"],
     "net_volume": ["netVolume", "net_volume", "NET VOLUME", "Net Volume", "net volume", "netVolumeUsd", "net_volume_usd"],
+    "market_volume_usd": ["marketVolumeUsd", "marketVolumeUSD", "market_volume_usd", "MARKET VOLUME USD", "Market Volume USD"],
+    "last_quote": ["lastQuote", "last_quote", "LAST QUOTE", "Last Quote"],
+    "close_lots": ["closeLots", "close_lots", "CLOSE LOTS", "Close Lots"],
     "unrealised_eod": ["unrealisedEod", "unrealizedEod", "unrealised_eod", "unrealized_eod", "UNREALISED EOD", "UNREALIZED EOD"],
     "realised_mt": ["realisedMt", "realizedMt", "realised_mt", "realized_mt", "REALISED MT", "REALIZED MT"],
     "volume_traded_usd": ["volumeTradedUsd", "volumeTradedUSD", "volume_traded_usd", "VOLUME TRADED USD", "Volume Traded USD"],
@@ -449,9 +458,12 @@ def decode_overview_protobuf_rows(payload: bytes) -> list[dict[str, Any]]:
                 "long_lots": number_or_none(fields.get(18)),
                 "short_lots": number_or_none(fields.get(19)),
                 "net_volume": number_or_none(fields.get(20)),
+                "market_volume_usd": number_or_none(fields.get(26)),
+                "last_quote": number_or_none(fields.get(27)),
+                "close_lots": number_or_none(fields.get(28)),
                 "unrealised_eod": number_or_none(fields.get(21)),
                 "realised_mt": number_or_none(fields.get(24)),
-                "volume_traded_usd": number_or_none(fields.get(31)),
+                "volume_traded_usd": number_or_none(fields.get(25)),
                 "company_pnl": number_or_none(fields.get(29)),
             }
         )
@@ -840,6 +852,9 @@ def aggregate_safu_rows(rows: list[dict[str, Any]], *, include_source_dimension:
                 "long_lots": 0.0,
                 "short_lots": 0.0,
                 "net_volume": 0.0,
+                "market_volume_usd": 0.0,
+                "last_quote": 0.0,
+                "close_lots": 0.0,
                 "unrealised_eod": 0.0,
                 "realised_mt": 0.0,
                 "volume_traded_usd": 0.0,
@@ -887,6 +902,14 @@ def fetch_mt4_symbol_summary(*, include_source_dimension: bool) -> dict[str, dic
         for row in rows
         if row.get("symbol")
     }
+    summary = attach_market_snapshot(
+        summary,
+        fetch_postgres_market_snapshot(
+            mt_server=41,
+            source=SOURCE_MT4,
+            include_source_dimension=include_source_dimension,
+        ),
+    )
     summary = attach_unrealised_eod(
         summary,
         fetch_postgres_unrealised_eod_summary(
@@ -937,6 +960,14 @@ def fetch_mt5_symbol_summary(*, include_source_dimension: bool) -> dict[str, dic
         for row in rows
         if row.get("symbol")
     }
+    summary = attach_market_snapshot(
+        summary,
+        fetch_postgres_market_snapshot(
+            mt_server=51,
+            source=SOURCE_MT5,
+            include_source_dimension=include_source_dimension,
+        ),
+    )
     summary = attach_unrealised_eod(
         summary,
         fetch_postgres_unrealised_eod_summary(
@@ -978,6 +1009,9 @@ def merge_symbol_summaries(*summaries: dict[str, dict[str, Any]]) -> dict[str, d
                     "long_lots": 0.0,
                     "short_lots": 0.0,
                     "net_volume": 0.0,
+                    "market_volume_usd": 0.0,
+                    "last_quote": 0.0,
+                    "close_lots": 0.0,
                     "unrealised_eod": 0.0,
                     "realised_mt": 0.0,
                     "volume_traded_usd": 0.0,
@@ -1026,12 +1060,7 @@ def mt5_symbol_summary_sql(symbol_table: str | None) -> str:
     else:
         join = ""
         contract_size_expr = "p.ContractSize"
-    lots_expr = """
-        case
-            when lower(coalesce(p.Symbol, '')) like '%cent' then p.Volume / 10000.0 / 100.0
-            else p.Volume / 10000.0
-        end
-    """
+    lots_expr = "p.Volume / 10000.0"
     safu_signed_lots_expr = f"""
         case
             when p.Action = 0 then -1 * ({lots_expr})
@@ -1057,12 +1086,7 @@ def mt5_symbol_summary_sql(symbol_table: str | None) -> str:
 
 
 def mt4_symbol_summary_sql() -> str:
-    lots_expr = """
-        case
-            when lower(coalesce(t.SYMBOL, '')) like '%cent' then t.VOLUME / 100.0 / 100.0
-            else t.VOLUME / 100.0
-        end
-    """
+    lots_expr = "t.VOLUME / 100.0"
     safu_signed_lots_expr = f"""
         case
             when t.CMD = 1 then -1 * abs({lots_expr})
@@ -1098,11 +1122,132 @@ def normalize_db_row(row: dict[str, Any], source: str) -> dict[str, Any]:
         "long_lots": round(number_or_none(row.get("long_lots")) or 0.0, 6),
         "short_lots": round(number_or_none(row.get("short_lots")) or 0.0, 6),
         "net_volume": round(net_volume, 4) if net_volume is not None else None,
+        "market_volume_usd": None,
+        "last_quote": None,
+        "close_lots": None,
         "unrealised_eod": None,
         "realised_mt": 0.0,
         "volume_traded_usd": 0.0,
         "company_pnl": round(number_or_none(row.get("company_pnl")) or 0.0, 4),
     }
+
+
+def attach_market_snapshot(
+    summary: dict[str, dict[str, Any]],
+    snapshot_rows: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    for key, row in summary.items():
+        snapshot = snapshot_rows.get(key)
+        if snapshot is None:
+            row["market_volume_usd"] = None
+            row["last_quote"] = None
+            row["close_lots"] = None
+            continue
+        row["market_volume_usd"] = snapshot.get("market_volume_usd")
+        row["last_quote"] = snapshot.get("last_quote")
+        row["close_lots"] = snapshot.get("close_lots")
+    return summary
+
+
+def fetch_postgres_market_snapshot(
+    *,
+    mt_server: int,
+    source: str,
+    include_source_dimension: bool,
+) -> dict[str, dict[str, Any]]:
+    symbol_tables = {41: "base_symbol_41", 51: "base_symbol_51"}
+    symbol_table = symbol_tables.get(mt_server)
+    if symbol_table is None:
+        raise ValueError(f"Unsupported market snapshot MT server: {mt_server}")
+
+    with psycopg.connect(
+        host=settings.safu_test_db_host,
+        port=settings.safu_test_db_port,
+        dbname=settings.safu_test_db_name,
+        user=settings.safu_test_db_user,
+        password=settings.safu_test_db_password,
+        connect_timeout=20,
+        row_factory=dict_row,
+    ) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(postgres_market_snapshot_sql(mt_server=mt_server, symbol_table=symbol_table))
+            rows = cursor.fetchall()
+
+    result: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        symbol = text_or_empty(row.get("symbol")).strip()
+        if not symbol:
+            continue
+        key = overview_compare_key(symbol, source if include_source_dimension else None)
+        result[key] = {
+            "market_volume_usd": rounded_or_none(row.get("market_volume_usd"), 6),
+            "last_quote": rounded_or_none(row.get("last_quote"), 6),
+            "close_lots": rounded_or_none(row.get("close_lots"), 6),
+        }
+    return result
+
+
+def postgres_market_snapshot_sql(*, mt_server: int, symbol_table: str) -> str:
+    return f"""
+        with open_summary as (
+            select
+                o.symbol,
+                sum(
+                    case
+                        when o.cmd = 0 then case when o.cent = 1 then o.volume / 100.0 else o.volume end
+                        when o.cmd = 1 then -1 * (case when o.cent = 1 then o.volume / 100.0 else o.volume end)
+                        else 0
+                    end
+                ) as net_open_lots
+            from public.base_open o
+            where o.mt_server = {mt_server}
+              and o.cmd in (0, 1)
+            group by o.symbol
+        ),
+        close_summary as (
+            select
+                c.symbol,
+                sum(case when c.cent = 1 then c.volume / 100.0 else c.volume end) as close_lots
+            from public.base_close_today c
+            where c.mt_server = {mt_server}
+              and c.cmd in (0, 1)
+            group by c.symbol
+        ),
+        symbols as (
+            select symbol from open_summary
+            union
+            select symbol from close_summary
+        )
+        select
+            keys.symbol,
+            case
+                when ticks.bid is null or ticks.ask is null then null
+                else (ticks.ask + ticks.bid) / 2.0
+            end as last_quote,
+            case
+                when opened.net_open_lots is null
+                  or contract.contract_size is null
+                  or ticks.bid is null
+                  or ticks.ask is null
+                  or ticks.rate is null
+                then null
+                else opened.net_open_lots
+                     * contract.contract_size
+                     * ((ticks.ask + ticks.bid) / 2.0)
+                     * ticks.rate
+            end as market_volume_usd,
+            coalesce(closed.close_lots, 0) as close_lots
+        from symbols keys
+        left join open_summary opened on opened.symbol = keys.symbol
+        left join close_summary closed on closed.symbol = keys.symbol
+        left join public.{symbol_table} contract on contract.symbol = keys.symbol
+        left join public.t_tick_last ticks on ticks.symbol = keys.symbol
+    """
+
+
+def rounded_or_none(value: Any, digits: int) -> float | None:
+    number = number_or_none(value)
+    return round(number, digits) if number is not None else None
 
 
 def attach_unrealised_eod(
@@ -1681,7 +1826,7 @@ def compare_symbol_rows(safu: dict[str, Any] | None, db: dict[str, Any] | None) 
         db_raw_value = number_or_none(db.get(field))
         if field == "net_volume" and db_raw_value is None:
             continue
-        if field in {"unrealised_eod", "realised_mt", "volume_traded_usd"} and db_raw_value is None:
+        if field in {"market_volume_usd", "last_quote", "close_lots", "unrealised_eod", "realised_mt", "volume_traded_usd"} and db_raw_value is None:
             comparison_mode = "inverse_sign" if field in INVERSE_SIGN_COMPARE_FIELDS else "direct"
             diffs.append(
                 {
