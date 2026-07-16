@@ -404,6 +404,9 @@ export interface SafuOverviewDiff {
   safu: number | string | null;
   db: number | string | null;
   diff: number | null;
+  raw_diff?: number | null;
+  db_comparison_value?: number | null;
+  comparison_mode?: 'direct' | 'inverse_sign';
   tolerance: number | null;
   message: string;
 }
@@ -417,6 +420,9 @@ export interface SafuOverviewMetrics {
   long_lots: number;
   short_lots: number;
   net_volume: number;
+  unrealised_eod: number | null;
+  realised_mt: number | null;
+  volume_traded_usd: number | null;
   company_pnl: number;
 }
 
@@ -446,6 +452,7 @@ export interface SafuOverviewRun {
   include_source_dimension?: boolean;
   db_source: string;
   compare_fields: string[];
+  inverse_sign_compare_fields?: string[];
   websocket_frame_count: number;
   parsed_frame_index: number | null;
   parsed_row_count: number;
@@ -455,6 +462,26 @@ export interface SafuOverviewRun {
   total_rows: number;
   pass_rows: number;
   fail_rows: number;
+  skipped_safu_missing_count?: number;
+  skipped_safu_missing_rows?: Array<{
+    key: string;
+    symbol: string;
+    source: string;
+    reason: 'safu_symbol_missing';
+    message: string;
+    safu: null;
+    db: SafuOverviewMetrics;
+  }>;
+  skipped_mt5_no_trade_count?: number;
+  skipped_mt5_no_trade_rows?: Array<{
+    key: string;
+    symbol: string;
+    source: string;
+    reason: 'safu_no_current_trade' | 'db_no_current_trade';
+    message: string;
+    safu: SafuOverviewMetrics | null;
+    db: SafuOverviewMetrics | null;
+  }>;
   rows: SafuOverviewRow[];
   failures: SafuOverviewRow[];
   frame_samples: Array<{ index: number; size: number; type?: string; event?: string; sample: string; hex_prefix?: string }>;

@@ -1229,6 +1229,8 @@ def _render_safu_overview_html(payload: dict[str, Any]) -> str:
     failed = int(payload.get("fail_rows") or 0)
     pass_rate = round((passed / total) * 100) if total else 0
     generated_at = datetime.utcnow().isoformat(timespec="seconds")
+    dimensions = payload.get("group_by_labels") or payload.get("group_by") or []
+    dimension_label = " + ".join(str(value) for value in dimensions) or "-"
 
     return f"""<!doctype html>
 <html lang="zh-CN">
@@ -1254,7 +1256,7 @@ def _render_safu_overview_html(payload: dict[str, Any]) -> str:
     .metric span {{ display: block; color: #667085; font-size: 12px; }}
     .metric strong {{ display: block; margin-top: 7px; font-size: 22px; }}
     .panel {{ padding: 18px; margin-top: 16px; overflow: auto; }}
-    table {{ width: 100%; border-collapse: collapse; font-size: 12px; min-width: 1320px; }}
+    table {{ width: 100%; border-collapse: collapse; font-size: 12px; min-width: 1830px; }}
     th, td {{ border-bottom: 1px solid #edf1f7; padding: 9px 8px; text-align: left; vertical-align: top; }}
     th {{ color: #536074; background: #f8fafc; font-weight: 800; white-space: nowrap; }}
     td.num, th.num {{ text-align: right; }}
@@ -1296,7 +1298,7 @@ def _render_safu_overview_html(payload: dict[str, Any]) -> str:
         Page: {_escape(payload.get("page_url"))} · Data Source: {_escape(payload.get("data_source"))}
       </p>
       <p class="muted">
-        对比维度：{_escape(dimension_label)}；字段：NET LOTS、LONG LOTS、SHORT LOTS、NET VOLUME、COMPANY P&amp;L。
+        对比维度：{_escape(dimension_label)}；字段：NET LOTS、LONG LOTS、SHORT LOTS、NET VOLUME、UNREALISED EOD、REALISED MT、VOLUME TRADED USD、COMPANY P&amp;L。
       </p>
     </section>
 
@@ -1307,12 +1309,12 @@ def _render_safu_overview_html(payload: dict[str, Any]) -> str:
           <tr>
             <th>结果</th><th>Symbol</th><th>Source</th>
             <th class="num">NET LOTS</th><th class="num">LONG LOTS</th><th class="num">SHORT LOTS</th>
-            <th class="num">NET VOLUME</th><th class="num">COMPANY P&amp;L</th>
+            <th class="num">NET VOLUME</th><th class="num">UNREALISED EOD</th><th class="num">REALISED MT</th><th class="num">VOLUME TRADED USD</th><th class="num">COMPANY P&amp;L</th>
             <th>字段差异</th><th>说明</th>
           </tr>
         </thead>
         <tbody>
-          {''.join(_safu_overview_case_row(row) for row in rows) or '<tr><td colspan="10" class="muted">暂无数据</td></tr>'}
+          {''.join(_safu_overview_case_row(row) for row in rows) or '<tr><td colspan="13" class="muted">暂无数据</td></tr>'}
         </tbody>
       </table>
     </section>
@@ -1345,6 +1347,9 @@ def _safu_overview_case_row(row: dict[str, Any]) -> str:
         f"<td class=\"num\">{_overview_pair(row, 'long_lots')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'short_lots')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'net_volume')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'unrealised_eod')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'realised_mt')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'volume_traded_usd')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'company_pnl')}</td>"
         f"<td>{_overview_diffs(row.get('diffs') or [])}</td>"
         f"<td>{_escape(row.get('message'))}</td>"
@@ -1371,8 +1376,8 @@ def _overview_pair(row: dict[str, Any], field: str) -> str:
     class_name = "pair pair-mismatch" if mismatch else "pair"
     return (
         f"<div class=\"{class_name}\">"
-        f"<span>Safu</span><b>{_escape(_format_number(safu))}</b>"
-        f"<span>DB</span><b>{_escape(_format_number(db))}</b>"
+        f"<span>Safu</span><b>{_escape(_format_overview_number(safu, field))}</b>"
+        f"<span>DB</span><b>{_escape(_format_overview_number(db, field))}</b>"
         "</div>"
     )
 
@@ -1382,10 +1387,11 @@ def _overview_diffs(diffs: list[dict[str, Any]]) -> str:
         return "无"
     items = []
     for diff in diffs[:8]:
+        field = str(diff.get("field") or "")
         items.append(
             "<div class=\"diff\">"
             f"<strong>{_escape(diff.get('label') or diff.get('field'))}</strong>"
-            f"<span>Safu: {_escape(_format_number(diff.get('safu')))} / DB: {_escape(_format_number(diff.get('db')))} / Diff: {_escape(_format_number(diff.get('diff')))}</span>"
+            f"<span>Safu: {_escape(_format_overview_number(diff.get('safu'), field))} / DB: {_escape(_format_overview_number(diff.get('db'), field))} / Diff: {_escape(_format_overview_number(diff.get('diff'), field))}</span>"
             "</div>"
         )
     if len(diffs) > 8:
@@ -1493,6 +1499,15 @@ def _format_number(value: Any) -> str:
     if number is None:
         return "-"
     return f"{number:.4f}".rstrip("0").rstrip(".")
+
+
+def _format_overview_number(value: Any, field: str) -> str:
+    number = _number(value)
+    if number is None:
+        return "-"
+    if field in {"realised_mt", "volume_traded_usd"}:
+        return f"{number:.2f}"
+    return _format_number(number)
 
 
 def _jsonish(value: Any) -> str:

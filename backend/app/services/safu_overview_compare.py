@@ -15,7 +15,9 @@ from typing import Any
 from uuid import uuid4
 
 import pymysql
+import psycopg
 from pymysql.cursors import DictCursor
+from psycopg.rows import dict_row
 
 from app.core.config import settings
 from app.services.auth_state import BrowserStorageState
@@ -23,12 +25,16 @@ from app.services.safu_trade_records_compare import mt5_db_host, mt5_db_name, mt
 from app.services.target_resolver import _SafuriskSyncClient, _extract_rows, _raise_for_safurisk_business_error
 
 
-COMPARE_FIELDS = ["net_lots", "long_lots", "short_lots", "net_volume", "company_pnl"]
+COMPARE_FIELDS = ["net_lots", "long_lots", "short_lots", "net_volume", "unrealised_eod", "realised_mt", "volume_traded_usd", "company_pnl"]
+INVERSE_SIGN_COMPARE_FIELDS = {"net_lots", "net_volume", "unrealised_eod", "realised_mt"}
 FIELD_LABELS = {
     "net_lots": "NET LOTS",
     "long_lots": "LONG LOTS",
     "short_lots": "SHORT LOTS",
     "net_volume": "NET VOLUME",
+    "unrealised_eod": "UNREALISED EOD",
+    "realised_mt": "REALISED MT",
+    "volume_traded_usd": "VOLUME TRADED USD",
     "company_pnl": "COMPANY P&L",
 }
 FIELD_TOLERANCES = {
@@ -36,6 +42,9 @@ FIELD_TOLERANCES = {
     "long_lots": 0.0001,
     "short_lots": 0.0001,
     "net_volume": 0.01,
+    "unrealised_eod": 0.01,
+    "realised_mt": 0.01,
+    "volume_traded_usd": 0.01,
     "company_pnl": 0.01,
 }
 SYMBOL_KEYS = [
@@ -55,6 +64,9 @@ FIELD_ALIASES = {
     "long_lots": ["longLots", "long_lots", "LONG LOTS", "Long Lots", "long lots", "buyLots", "buy_lots"],
     "short_lots": ["shortLots", "short_lots", "SHORT LOTS", "Short Lots", "short lots", "sellLots", "sell_lots"],
     "net_volume": ["netVolume", "net_volume", "NET VOLUME", "Net Volume", "net volume", "netVolumeUsd", "net_volume_usd"],
+    "unrealised_eod": ["unrealisedEod", "unrealizedEod", "unrealised_eod", "unrealized_eod", "UNREALISED EOD", "UNREALIZED EOD"],
+    "realised_mt": ["realisedMt", "realizedMt", "realised_mt", "realized_mt", "REALISED MT", "REALIZED MT"],
+    "volume_traded_usd": ["volumeTradedUsd", "volumeTradedUSD", "volume_traded_usd", "VOLUME TRADED USD", "Volume Traded USD"],
     "company_pnl": [
         "companyPnl",
         "companyPNL",
@@ -102,13 +114,28 @@ async def run_safu_overview_compare(
     started = datetime.utcnow()
     started_clock = perf_counter()
     run_id = f"safu_overview_{uuid4().hex[:16]}"
-    safu_source_rows = fetch_safu_overview_source_rows(source, dimensions)
-    capture = await capture_safu_overview_websocket(run_id=run_id, timeout_seconds=timeout_seconds, source_filter=source)
+    capture = await capture_safu_overview_websocket(
+        run_id=run_id,
+        timeout_seconds=timeout_seconds,
+        source_filter=source,
+        group_by=dimensions,
+    )
     if capture.get("auth_error"):
         raise RuntimeError(str(capture["auth_error"]))
+    safu_source_rows = list(capture.get("rows") or [])
     safu_rows = aggregate_safu_rows(normalize_safu_overview_rows(safu_source_rows, source), include_source_dimension=include_source_dimension)
     db_rows = fetch_db_symbol_summary(source, include_source_dimension=include_source_dimension) if safu_rows else {}
-    rows = build_compare_rows(safu_rows, db_rows)
+    comparable_safu_rows, comparable_db_rows, skipped_safu_missing_rows = skip_rows_missing_from_safu(
+        safu_rows,
+        db_rows,
+    )
+    comparable_safu_rows, comparable_db_rows, skipped_mt5_rows = skip_mt5_rows_without_current_trade(
+        comparable_safu_rows,
+        comparable_db_rows,
+        source_filter=source,
+        include_source_dimension=include_source_dimension,
+    )
+    rows = build_compare_rows(comparable_safu_rows, comparable_db_rows)
     failed_rows = [row for row in rows if row["result"] != "PASS"]
     finished = datetime.utcnow()
     status = "PASS" if not failed_rows else "FAIL"
@@ -123,13 +150,14 @@ async def run_safu_overview_compare(
         "finished_at": finished.isoformat(),
         "duration_ms": int((perf_counter() - started_clock) * 1000),
         "page_url": safu_overview_base_url(),
-        "data_source": f"Safu Overview source={safurisk_source_request_label(source)} / {db_source_label(source)}",
+        "data_source": f"Safu Overview WebSocket source={safurisk_source_request_label(source)} / {db_source_label(source)}",
         "source_filter": source,
         "group_by": dimensions,
         "group_by_labels": [OVERVIEW_DIMENSION_OPTIONS.get(dimension, dimension) for dimension in dimensions],
         "include_source_dimension": include_source_dimension,
         "db_source": db_source_label(source),
         "compare_fields": [FIELD_LABELS[field] for field in COMPARE_FIELDS],
+        "inverse_sign_compare_fields": [FIELD_LABELS[field] for field in COMPARE_FIELDS if field in INVERSE_SIGN_COMPARE_FIELDS],
         "websocket_frame_count": capture["frame_count"],
         "parsed_frame_index": capture.get("parsed_frame_index"),
         "parsed_row_count": len(safu_source_rows),
@@ -139,6 +167,10 @@ async def run_safu_overview_compare(
         "total_rows": len(rows),
         "pass_rows": len(rows) - len(failed_rows),
         "fail_rows": len(failed_rows),
+        "skipped_safu_missing_count": len(skipped_safu_missing_rows),
+        "skipped_safu_missing_rows": skipped_safu_missing_rows,
+        "skipped_mt5_no_trade_count": len(skipped_mt5_rows),
+        "skipped_mt5_no_trade_rows": skipped_mt5_rows,
         "rows": rows,
         "failures": failed_rows[:200],
         "frame_samples": capture["frame_samples"],
@@ -147,21 +179,33 @@ async def run_safu_overview_compare(
     }
 
 
-async def capture_safu_overview_websocket(run_id: str, timeout_seconds: int, source_filter: str = SOURCE_ALL) -> dict[str, Any]:
+async def capture_safu_overview_websocket(
+    run_id: str,
+    timeout_seconds: int,
+    source_filter: str = SOURCE_ALL,
+    group_by: list[str] | None = None,
+) -> dict[str, Any]:
+    dimensions = canonical_overview_group_by(group_by)
     try:
         asyncio.get_running_loop()
     except RuntimeError:
-        return _capture_safu_overview_websocket_sync(run_id, timeout_seconds, source_filter)
+        return _capture_safu_overview_websocket_sync(run_id, timeout_seconds, source_filter, dimensions)
     return await asyncio.get_running_loop().run_in_executor(
         _PLAYWRIGHT_POOL,
         _capture_safu_overview_websocket_sync,
         run_id,
         timeout_seconds,
         source_filter,
+        dimensions,
     )
 
 
-def _capture_safu_overview_websocket_sync(run_id: str, timeout_seconds: int, source_filter: str = SOURCE_ALL) -> dict[str, Any]:
+def _capture_safu_overview_websocket_sync(
+    run_id: str,
+    timeout_seconds: int,
+    source_filter: str = SOURCE_ALL,
+    group_by: list[str] | None = None,
+) -> dict[str, Any]:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
@@ -187,27 +231,46 @@ def _capture_safu_overview_websocket_sync(run_id: str, timeout_seconds: int, sou
             context_kwargs["storage_state"] = str(storage_path)
         context = browser.new_context(**context_kwargs)
         page = context.new_page()
+        page.add_init_script(
+            """
+            (() => {
+              const NativeWebSocket = window.WebSocket;
+              window.__safuOverviewSockets = [];
+              class CapturedWebSocket extends NativeWebSocket {
+                constructor(...args) {
+                  super(...args);
+                  window.__safuOverviewSockets.push(this);
+                }
+              }
+              window.WebSocket = CapturedWebSocket;
+            })();
+            """
+        )
         page.set_default_timeout(30_000)
         page.on("websocket", lambda ws: ws.on("framereceived", record_frame))
+        expected_event_name = ""
         try:
             page.goto(page_url, wait_until="domcontentloaded", timeout=60_000)
             page.wait_for_timeout(2500)
             if "/login" in page.url:
                 raise RuntimeError("Safurisk 登录态无效或已过期，请重新登录 Safu 并刷新 .auth/")
-            if source_filter in {SOURCE_MT4, SOURCE_MT5}:
-                apply_overview_source_filter(page, source_filter)
+            expected_event_name = request_overview_websocket(
+                page,
+                group_by=canonical_overview_group_by(group_by),
+                source_filter=source_filter,
+            )
             end_at = perf_counter() + timeout_seconds
             best_rows: list[dict[str, Any]] = []
             best_frame_index: int | None = None
             while perf_counter() < end_at:
                 page.wait_for_timeout(1000)
-                parsed_rows, frame_index = extract_best_overview_rows(frames)
+                parsed_rows, frame_index = extract_best_overview_rows(frames, expected_event_name=expected_event_name)
                 if len(parsed_rows) > len(best_rows):
                     best_rows = parsed_rows
                     best_frame_index = frame_index
                 if len(best_rows) >= 5 and (perf_counter() + 4) < end_at:
                     page.wait_for_timeout(3000)
-                    parsed_rows, frame_index = extract_best_overview_rows(frames)
+                    parsed_rows, frame_index = extract_best_overview_rows(frames, expected_event_name=expected_event_name)
                     if len(parsed_rows) > len(best_rows):
                         best_rows = parsed_rows
                         best_frame_index = frame_index
@@ -216,7 +279,7 @@ def _capture_safu_overview_websocket_sync(run_id: str, timeout_seconds: int, sou
             context.close()
             browser.close()
 
-    parsed_rows, parsed_frame_index = extract_best_overview_rows(frames)
+    parsed_rows, parsed_frame_index = extract_best_overview_rows(frames, expected_event_name=expected_event_name)
     artifact = write_websocket_artifact(run_id, frames, parsed_rows)
     auth_error = websocket_auth_error(frames)
     return {
@@ -230,10 +293,19 @@ def _capture_safu_overview_websocket_sync(run_id: str, timeout_seconds: int, sou
     }
 
 
-def extract_best_overview_rows(frames: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], int | None]:
+def extract_best_overview_rows(
+    frames: list[dict[str, Any]],
+    *,
+    expected_event_name: str = "",
+) -> tuple[list[dict[str, Any]], int | None]:
     best_rows: list[dict[str, Any]] = []
     best_index: int | None = None
     for frame, obj, event_name in decoded_frame_objects(frames):
+        if expected_event_name:
+            if event_name != expected_event_name:
+                continue
+        elif not overview_event_name(event_name):
+            continue
         if obj is None:
             continue
         candidates = find_row_candidates(obj)
@@ -371,11 +443,15 @@ def decode_overview_protobuf_rows(payload: bytes) -> list[dict[str, Any]]:
             {
                 "key": text_or_empty(fields.get(1)),
                 "symbol": symbol,
+                "source": text_or_empty(fields.get(12)),
                 "book": text_or_empty(fields.get(15)),
                 "net_lots": number_or_none(fields.get(17)),
                 "long_lots": number_or_none(fields.get(18)),
                 "short_lots": number_or_none(fields.get(19)),
                 "net_volume": number_or_none(fields.get(20)),
+                "unrealised_eod": number_or_none(fields.get(21)),
+                "realised_mt": number_or_none(fields.get(24)),
+                "volume_traded_usd": number_or_none(fields.get(31)),
                 "company_pnl": number_or_none(fields.get(29)),
             }
         )
@@ -489,6 +565,44 @@ def is_mostly_printable(value: str) -> bool:
         return True
     printable = sum(1 for char in value if char.isprintable() or char in "\r\n\t")
     return printable / max(len(value), 1) > 0.9
+
+
+def request_overview_websocket(page: Any, *, group_by: list[str], source_filter: str) -> str:
+    page.wait_for_function(
+        "() => (window.__safuOverviewSockets || []).some(socket => socket.readyState === WebSocket.OPEN)",
+        timeout=15_000,
+    )
+    request_id = str(uuid4())
+    payload: dict[str, Any] = {"groupBy": list(group_by)}
+    request_source = SAFURISK_SOURCE_REQUEST_VALUES.get(source_filter)
+    if request_source is not None:
+        payload["source"] = request_source
+    packet = "42" + json.dumps(
+        [
+            "request",
+            {
+                "requestId": request_id,
+                "event": "home/overview",
+                "payload": payload,
+            },
+        ],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    sent = page.evaluate(
+        """
+        packet => {
+          const socket = (window.__safuOverviewSockets || []).find(item => item.readyState === WebSocket.OPEN);
+          if (!socket) return false;
+          socket.send(packet);
+          return true;
+        }
+        """,
+        packet,
+    )
+    if not sent:
+        raise RuntimeError("Safurisk Overview WebSocket 已连接，但发送 Overview 请求失败")
+    return f"home/overview:response:{request_id}"
 
 
 def apply_overview_source_filter(page: Any, source_filter: str) -> None:
@@ -625,6 +739,9 @@ def looks_like_overview_rows(rows: list[dict[str, Any]]) -> bool:
 
 def normalize_safu_overview_row(row: dict[str, Any]) -> dict[str, Any]:
     result: dict[str, Any] = {"symbol": text_or_empty(first_non_empty_present(row, SYMBOL_KEYS)).strip()}
+    source = text_or_empty(first_non_empty_present(row, ["source", "mtSource", "mt_source"])).strip()
+    if source:
+        result["source"] = source
     for field, aliases in FIELD_ALIASES.items():
         result[field] = number_or_none(first_non_empty_present(row, aliases))
     return result
@@ -698,6 +815,8 @@ def normalize_safu_overview_rows(rows: list[dict[str, Any]], source: str) -> lis
         raw_source = text_or_empty(first_non_empty_present(row, ["source", "mtSource", "mt_source"])).strip()
         item["source"] = source_display_label(raw_source or source)
         item["source_key"] = overview_source_key(raw_source or source)
+        if source in {SOURCE_MT4, SOURCE_MT5} and item["source_key"] != source:
+            continue
         normalized.append(item)
     return normalized
 
@@ -721,6 +840,9 @@ def aggregate_safu_rows(rows: list[dict[str, Any]], *, include_source_dimension:
                 "long_lots": 0.0,
                 "short_lots": 0.0,
                 "net_volume": 0.0,
+                "unrealised_eod": 0.0,
+                "realised_mt": 0.0,
+                "volume_traded_usd": 0.0,
                 "company_pnl": 0.0,
             },
         )
@@ -760,11 +882,37 @@ def fetch_mt4_symbol_summary(*, include_source_dimension: bool) -> dict[str, dic
         with connection.cursor() as cursor:
             cursor.execute(query)
             rows = cursor.fetchall()
-    return {
+    summary = {
         overview_compare_key(str(row["symbol"]), SOURCE_MT4 if include_source_dimension else None): normalize_db_row(row, SOURCE_MT4)
         for row in rows
         if row.get("symbol")
     }
+    summary = attach_unrealised_eod(
+        summary,
+        fetch_postgres_unrealised_eod_summary(
+            mt_server=41,
+            source=SOURCE_MT4,
+            include_source_dimension=include_source_dimension,
+        ),
+    )
+    summary = attach_realised_mt(
+        summary,
+        fetch_postgres_realised_mt_summary(
+            mt_server=41,
+            source=SOURCE_MT4,
+            include_source_dimension=include_source_dimension,
+        ),
+        source=SOURCE_MT4,
+    )
+    return attach_volume_traded_usd(
+        summary,
+        fetch_postgres_volume_traded_usd_summary(
+            mt_server=41,
+            source=SOURCE_MT4,
+            include_source_dimension=include_source_dimension,
+        ),
+        source=SOURCE_MT4,
+    )
 
 
 def fetch_mt5_symbol_summary(*, include_source_dimension: bool) -> dict[str, dict[str, Any]]:
@@ -784,11 +932,37 @@ def fetch_mt5_symbol_summary(*, include_source_dimension: bool) -> dict[str, dic
         with connection.cursor() as cursor:
             cursor.execute(query)
             rows = cursor.fetchall()
-    return {
+    summary = {
         overview_compare_key(str(row["symbol"]), SOURCE_MT5 if include_source_dimension else None): normalize_db_row(row, SOURCE_MT5)
         for row in rows
         if row.get("symbol")
     }
+    summary = attach_unrealised_eod(
+        summary,
+        fetch_postgres_unrealised_eod_summary(
+            mt_server=51,
+            source=SOURCE_MT5,
+            include_source_dimension=include_source_dimension,
+        ),
+    )
+    summary = attach_realised_mt(
+        summary,
+        fetch_postgres_realised_mt_summary(
+            mt_server=51,
+            source=SOURCE_MT5,
+            include_source_dimension=include_source_dimension,
+        ),
+        source=SOURCE_MT5,
+    )
+    return attach_volume_traded_usd(
+        summary,
+        fetch_postgres_volume_traded_usd_summary(
+            mt_server=51,
+            source=SOURCE_MT5,
+            include_source_dimension=include_source_dimension,
+        ),
+        source=SOURCE_MT5,
+    )
 
 
 def merge_symbol_summaries(*summaries: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -804,6 +978,9 @@ def merge_symbol_summaries(*summaries: dict[str, dict[str, Any]]) -> dict[str, d
                     "long_lots": 0.0,
                     "short_lots": 0.0,
                     "net_volume": 0.0,
+                    "unrealised_eod": 0.0,
+                    "realised_mt": 0.0,
+                    "volume_traded_usd": 0.0,
                     "company_pnl": 0.0,
                 },
             )
@@ -855,10 +1032,10 @@ def mt5_symbol_summary_sql(symbol_table: str | None) -> str:
             else p.Volume / 10000.0
         end
     """
-    signed_lots_expr = f"""
+    safu_signed_lots_expr = f"""
         case
-            when p.Action = 0 then ({lots_expr})
-            when p.Action = 1 then -1 * ({lots_expr})
+            when p.Action = 0 then -1 * ({lots_expr})
+            when p.Action = 1 then ({lots_expr})
             else 0
         end
     """
@@ -867,15 +1044,15 @@ def mt5_symbol_summary_sql(symbol_table: str | None) -> str:
             p.Symbol as symbol,
             sum(case when p.Action = 0 then ({lots_expr}) else 0 end) as long_lots,
             sum(case when p.Action = 1 then ({lots_expr}) else 0 end) as short_lots,
-            sum({signed_lots_expr}) as net_lots,
-            sum(({signed_lots_expr}) * {contract_size_expr}) as net_volume,
+            sum({safu_signed_lots_expr}) as net_lots,
+            sum(({safu_signed_lots_expr}) * {contract_size_expr}) as net_volume,
             sum(coalesce(p.Profit, 0)) as company_pnl
         from mt5_positions p
         {join}
         where p.Volume > 0
           and p.Action in (0, 1)
         group by p.Symbol
-        order by abs(sum({signed_lots_expr})) desc
+        order by abs(sum({safu_signed_lots_expr})) desc
     """
 
 
@@ -886,26 +1063,28 @@ def mt4_symbol_summary_sql() -> str:
             else t.VOLUME / 100.0
         end
     """
-    signed_lots_expr = f"""
+    safu_signed_lots_expr = f"""
         case
-            when t.CMD = 1 then ({lots_expr})
-            when t.CMD = 0 then -1 * ({lots_expr})
+            when t.CMD = 1 then -1 * abs({lots_expr})
+            when t.CMD = 0 then abs({lots_expr})
             else 0
         end
     """
     return f"""
         select
             t.SYMBOL as symbol,
-            sum(case when t.CMD = 1 then ({lots_expr}) else 0 end) as long_lots,
-            sum(case when t.CMD = 0 then ({lots_expr}) else 0 end) as short_lots,
-            sum({signed_lots_expr}) as net_lots,
-            null as net_volume,
+            abs(sum(case when t.CMD = 1 then ({lots_expr}) else 0 end)) as long_lots,
+            abs(sum(case when t.CMD = 0 then ({lots_expr}) else 0 end)) as short_lots,
+            sum({safu_signed_lots_expr}) as net_lots,
+            sum(({safu_signed_lots_expr}) * coalesce(s.ContractSize, 0)) as net_volume,
             sum(coalesce(t.PROFIT, 0)) as company_pnl
         from mt4_report.MT4_TRADES t
+        left join mt5_report.mt5_symbols s
+          on upper(s.Symbol) = upper(t.SYMBOL)
         where t.CMD in (0, 1)
           and t.CLOSE_TIME = '1970-01-01 00:00:00'
         group by t.SYMBOL
-        order by abs(sum({signed_lots_expr})) desc
+        order by abs(sum({safu_signed_lots_expr})) desc
     """
 
 
@@ -919,8 +1098,480 @@ def normalize_db_row(row: dict[str, Any], source: str) -> dict[str, Any]:
         "long_lots": round(number_or_none(row.get("long_lots")) or 0.0, 6),
         "short_lots": round(number_or_none(row.get("short_lots")) or 0.0, 6),
         "net_volume": round(net_volume, 4) if net_volume is not None else None,
+        "unrealised_eod": None,
+        "realised_mt": 0.0,
+        "volume_traded_usd": 0.0,
         "company_pnl": round(number_or_none(row.get("company_pnl")) or 0.0, 4),
     }
+
+
+def attach_unrealised_eod(
+    summary: dict[str, dict[str, Any]],
+    unrealised_rows: dict[str, dict[str, Any]],
+) -> dict[str, dict[str, Any]]:
+    for key, row in summary.items():
+        unrealised = unrealised_rows.get(key)
+        if unrealised is None:
+            row["unrealised_eod"] = None
+            row["unrealised_eod_invalid_order_count"] = None
+            continue
+        row["unrealised_eod"] = unrealised.get("unrealised_eod")
+        row["unrealised_eod_invalid_order_count"] = unrealised.get("invalid_order_count")
+        row["unrealised_eod_calculated_at"] = unrealised.get("calculated_at")
+    return summary
+
+
+def attach_realised_mt(
+    summary: dict[str, dict[str, Any]],
+    realised_rows: dict[str, dict[str, Any]],
+    *,
+    source: str,
+) -> dict[str, dict[str, Any]]:
+    for row in summary.values():
+        row["realised_mt"] = 0.0
+
+    for key, realised in realised_rows.items():
+        symbol = text_or_empty(realised.get("symbol")).strip()
+        if not symbol:
+            continue
+        target = summary.setdefault(
+            key,
+            {
+                "symbol": symbol,
+                "source": source_display_label(source),
+                "source_key": canonical_source_filter(source),
+                "net_lots": 0.0,
+                "long_lots": 0.0,
+                "short_lots": 0.0,
+                "net_volume": 0.0,
+                "unrealised_eod": 0.0,
+                "realised_mt": 0.0,
+                "volume_traded_usd": 0.0,
+                "company_pnl": 0.0,
+            },
+        )
+        target["realised_mt"] = realised.get("realised_mt")
+        target["realised_mt_invalid_account_count"] = realised.get("invalid_account_count")
+        target["realised_mt_daily"] = realised.get("daily")
+    return summary
+
+
+def fetch_postgres_realised_mt_summary(
+    *,
+    mt_server: int,
+    source: str,
+    include_source_dimension: bool,
+) -> dict[str, dict[str, Any]]:
+    user_tables = {41: "base_users_41", 51: "base_users_51"}
+    user_table = user_tables.get(mt_server)
+    if user_table is None:
+        raise ValueError(f"Unsupported Realised MT server: {mt_server}")
+
+    query = postgres_realised_mt_sql(mt_server=mt_server, user_table=user_table)
+    with psycopg.connect(
+        host=settings.safu_test_db_host,
+        port=settings.safu_test_db_port,
+        dbname=settings.safu_test_db_name,
+        user=settings.safu_test_db_user,
+        password=settings.safu_test_db_password,
+        connect_timeout=20,
+        row_factory=dict_row,
+    ) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(query)
+            rows = cursor.fetchall()
+
+    result: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        symbol = text_or_empty(row.get("symbol")).strip()
+        if not symbol:
+            continue
+        value = number_or_none(row.get("realised_mt"))
+        key = overview_compare_key(symbol, source if include_source_dimension else None)
+        result[key] = {
+            "symbol": symbol,
+            "realised_mt": round(value, 6) if value is not None else None,
+            "invalid_account_count": int(row.get("invalid_account_count") or 0),
+            "daily": text_or_empty(row.get("daily")),
+        }
+    return result
+
+
+def postgres_realised_mt_sql(*, mt_server: int, user_table: str) -> str:
+    return f"""
+        with latest_daily as (
+            select max(daily) as daily
+            from orders.base_order_daily
+            where mt_server = {mt_server}
+              and daily <= todaytz()::date
+        ),
+        detail as (
+            select
+                coalesce(sc.core_sym, o.symbol) as core_sym,
+                o.daily,
+                case
+                    when u.login is null then null
+                    when u.cent = 1 then o.profit / 100.0
+                    else o.profit
+                end as adjusted_profit,
+                u.login is null as missing_account
+            from orders.base_order_daily o
+            join latest_daily d
+              on d.daily = o.daily
+            left join public.{user_table} u
+              on u.login = o.login
+            left join public.mv_symbol_configs sc
+              on sc.mt_server = o.mt_server
+             and sc.symbol = o.symbol
+            where o.mt_server = {mt_server}
+              and o.cmd in (0, 1)
+              and coalesce(u.exclude, 0) = 0
+        )
+        select
+            core_sym as symbol,
+            max(daily) as daily,
+            count(*) filter (where missing_account) as invalid_account_count,
+            case
+                when count(*) filter (where missing_account) > 0 then null
+                else sum(adjusted_profit)
+            end as realised_mt
+        from detail
+        group by core_sym
+        order by core_sym
+    """
+
+
+def attach_volume_traded_usd(
+    summary: dict[str, dict[str, Any]],
+    volume_rows: dict[str, dict[str, Any]],
+    *,
+    source: str,
+) -> dict[str, dict[str, Any]]:
+    for row in summary.values():
+        row["volume_traded_usd"] = 0.0
+
+    for key, volume_row in volume_rows.items():
+        symbol = text_or_empty(volume_row.get("symbol")).strip()
+        if not symbol:
+            continue
+        target = summary.setdefault(
+            key,
+            {
+                "symbol": symbol,
+                "source": source_display_label(source),
+                "source_key": canonical_source_filter(source),
+                "net_lots": 0.0,
+                "long_lots": 0.0,
+                "short_lots": 0.0,
+                "net_volume": 0.0,
+                "unrealised_eod": 0.0,
+                "realised_mt": 0.0,
+                "volume_traded_usd": 0.0,
+                "company_pnl": 0.0,
+            },
+        )
+        target["volume_traded_usd"] = volume_row.get("volume_traded_usd")
+        target["volume_traded_usd_invalid_leg_count"] = volume_row.get("invalid_leg_count")
+        target["volume_traded_usd_leg_count"] = volume_row.get("leg_count")
+        target["volume_traded_usd_calculated_at"] = volume_row.get("calculated_at")
+    return summary
+
+
+def fetch_postgres_volume_traded_usd_summary(
+    *,
+    mt_server: int,
+    source: str,
+    include_source_dimension: bool,
+) -> dict[str, dict[str, Any]]:
+    symbol_tables = {41: "base_symbol_41", 51: "base_symbol_51"}
+    user_tables = {41: "base_users_41", 51: "base_users_51"}
+    symbol_table = symbol_tables.get(mt_server)
+    user_table = user_tables.get(mt_server)
+    if symbol_table is None or user_table is None:
+        raise ValueError(f"Unsupported Volume Traded USD server: {mt_server}")
+
+    query = postgres_volume_traded_usd_sql(
+        mt_server=mt_server,
+        symbol_table=symbol_table,
+        user_table=user_table,
+    )
+    with psycopg.connect(
+        host=settings.safu_test_db_host,
+        port=settings.safu_test_db_port,
+        dbname=settings.safu_test_db_name,
+        user=settings.safu_test_db_user,
+        password=settings.safu_test_db_password,
+        connect_timeout=20,
+        row_factory=dict_row,
+    ) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(query)
+            rows = cursor.fetchall()
+
+    result: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        symbol = text_or_empty(row.get("symbol")).strip()
+        if not symbol:
+            continue
+        value = number_or_none(row.get("volume_traded_usd"))
+        key = overview_compare_key(symbol, source if include_source_dimension else None)
+        result[key] = {
+            "symbol": symbol,
+            "volume_traded_usd": round(value, 6) if value is not None else None,
+            "invalid_leg_count": int(row.get("invalid_leg_count") or 0),
+            "leg_count": int(row.get("leg_count") or 0),
+            "calculated_at": text_or_empty(row.get("calculated_at")),
+        }
+    return result
+
+
+def postgres_volume_traded_usd_sql(*, mt_server: int, symbol_table: str, user_table: str) -> str:
+    return f"""
+        with params as (
+            select todaytz()::date as business_date,
+                   clock_timestamp() as calculated_at
+        ),
+        closed_orders as (
+            select
+                c.symbol,
+                coalesce(c.core_sym, sc.core_sym, c.symbol) as core_sym,
+                coalesce(c.cent, u.cent) as cent,
+                c.volume,
+                c.open_time,
+                c.open_price,
+                c.close_time,
+                c.close_price,
+                s.contract_size,
+                tl.rate as exchange_usd,
+                p.business_date,
+                p.calculated_at
+            from public.base_close_today c
+            cross join params p
+            left join public.{user_table} u
+              on u.login = c.login
+            left join public.{symbol_table} s
+              on s.symbol = c.symbol
+            left join public.mv_symbol_configs sc
+              on sc.mt_server = c.mt_server
+             and sc.symbol = c.symbol
+            left join public.t_tick_last tl
+              on tl.symbol = c.symbol
+            where c.mt_server = {mt_server}
+              and c.cmd in (0, 1)
+              and coalesce(c.exclude, u.exclude, 0) = 0
+              and c.close_time >= p.business_date
+              and c.close_time < p.business_date + 1
+        ),
+        trade_legs as (
+            select
+                coalesce(o.core_sym, sc.core_sym, o.symbol) as core_sym,
+                coalesce(o.cent, u.cent) as cent,
+                o.volume,
+                o.open_price as trade_price,
+                s.contract_size,
+                tl.rate as exchange_usd,
+                p.calculated_at
+            from public.base_open o
+            cross join params p
+            left join public.{user_table} u
+              on u.login = o.login
+            left join public.{symbol_table} s
+              on s.symbol = o.symbol
+            left join public.mv_symbol_configs sc
+              on sc.mt_server = o.mt_server
+             and sc.symbol = o.symbol
+            left join public.t_tick_last tl
+              on tl.symbol = o.symbol
+            where o.mt_server = {mt_server}
+              and o.cmd in (0, 1)
+              and coalesce(o.exclude, u.exclude, 0) = 0
+              and o.open_time >= p.business_date
+              and o.open_time < p.business_date + 1
+
+            union all
+
+            select
+                core_sym,
+                cent,
+                volume,
+                open_price as trade_price,
+                contract_size,
+                exchange_usd,
+                calculated_at
+            from closed_orders
+            where open_time >= business_date
+              and open_time < business_date + 1
+
+            union all
+
+            select
+                core_sym,
+                cent,
+                volume,
+                close_price as trade_price,
+                contract_size,
+                exchange_usd,
+                calculated_at
+            from closed_orders
+        ),
+        detail as (
+            select
+                *,
+                case
+                    when volume is null then 'missing_volume'
+                    when trade_price is null then 'missing_trade_price'
+                    when contract_size is null then 'missing_contract_size'
+                    when exchange_usd is null then 'missing_exchange_rate'
+                    else null
+                end as data_issue,
+                case
+                    when volume is not null
+                     and trade_price is not null
+                     and contract_size is not null
+                     and exchange_usd is not null
+                        then (case when cent = 1 then volume / 100.0 else volume end)
+                           * contract_size
+                           * trade_price
+                           * exchange_usd
+                end as volume_traded_usd
+            from trade_legs
+        )
+        select
+            core_sym as symbol,
+            min(calculated_at) as calculated_at,
+            count(*) as leg_count,
+            count(*) filter (where data_issue is not null) as invalid_leg_count,
+            case
+                when count(*) filter (where data_issue is not null) > 0 then null
+                else sum(volume_traded_usd)
+            end as volume_traded_usd
+        from detail
+        group by core_sym
+        order by core_sym
+    """
+
+
+def fetch_postgres_unrealised_eod_summary(
+    *,
+    mt_server: int,
+    source: str,
+    include_source_dimension: bool,
+) -> dict[str, dict[str, Any]]:
+    symbol_tables = {41: "base_symbol_41", 51: "base_symbol_51"}
+    symbol_table = symbol_tables.get(mt_server)
+    if symbol_table is None:
+        raise ValueError(f"Unsupported Unrealised EOD MT server: {mt_server}")
+
+    query = postgres_unrealised_eod_sql(mt_server=mt_server, symbol_table=symbol_table)
+    with psycopg.connect(
+        host=settings.safu_test_db_host,
+        port=settings.safu_test_db_port,
+        dbname=settings.safu_test_db_name,
+        user=settings.safu_test_db_user,
+        password=settings.safu_test_db_password,
+        connect_timeout=20,
+        row_factory=dict_row,
+    ) as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(query)
+            rows = cursor.fetchall()
+
+    result: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        symbol = text_or_empty(row.get("symbol")).strip()
+        if not symbol:
+            continue
+        value = number_or_none(row.get("unrealised_eod"))
+        key = overview_compare_key(symbol, source if include_source_dimension else None)
+        result[key] = {
+            "unrealised_eod": round(value, 6) if value is not None else None,
+            "invalid_order_count": int(row.get("invalid_order_count") or 0),
+            "calculated_at": text_or_empty(row.get("calculated_at")),
+        }
+    return result
+
+
+def postgres_unrealised_eod_sql(*, mt_server: int, symbol_table: str) -> str:
+    return f"""
+        with params as (
+            select todaytz()::date as business_date,
+                   clock_timestamp() as calculated_at
+        ),
+        orders as (
+            select
+                o.pos,
+                o.cmd,
+                o.symbol,
+                coalesce(o.core_sym, o.symbol) as core_sym,
+                o.open_time,
+                o.open_price,
+                case when o.cent = 1 then o.volume / 100.0 else o.volume end as volume_lots,
+                s.contract_size,
+                tl.bid as current_bid,
+                tl.ask as current_ask,
+                tl.rate as exchange_usd,
+                daily_quote.bid as last_bid,
+                daily_quote.ask as last_ask,
+                p.business_date,
+                p.calculated_at,
+                o.open_time < p.business_date as is_cross_day
+            from public.base_open o
+            cross join params p
+            left join public.{symbol_table} s
+              on s.symbol = o.symbol
+            left join public.t_tick_last tl
+              on tl.symbol = o.symbol
+            left join lateral (
+                select q.bid, q.ask
+                from public.t_tick_daily_quote q
+                where q.symbol = o.symbol
+                  and q.quote_date < p.business_date
+                order by q.quote_date desc
+                limit 1
+            ) daily_quote on true
+            where o.exclude = 0
+              and o.mt_server = {mt_server}
+              and o.cmd in (0, 1)
+        ),
+        calculated as (
+            select
+                *,
+                case
+                    when current_bid is null or current_ask is null then 'missing_current_quote'
+                    when contract_size is null then 'missing_contract_size'
+                    when exchange_usd is null then 'missing_exchange_rate'
+                    when is_cross_day and (last_bid is null or last_ask is null) then 'missing_last_daily_quote'
+                    else null
+                end as data_issue,
+                case
+                    when cmd = 1 and not is_cross_day then current_bid - open_price
+                    when cmd = 0 and not is_cross_day then open_price - current_ask
+                    when cmd = 1 and is_cross_day then current_bid - last_bid
+                    when cmd = 0 and is_cross_day then last_ask - current_ask
+                end as price_diff
+            from orders
+        ),
+        detail as (
+            select
+                *,
+                case
+                    when data_issue is null
+                        then price_diff * volume_lots * contract_size * exchange_usd
+                end as unrealised_eod
+            from calculated
+        )
+        select
+            core_sym as symbol,
+            min(calculated_at) as calculated_at,
+            count(*) filter (where data_issue is not null) as invalid_order_count,
+            case
+                when count(*) filter (where data_issue is not null) > 0 then null
+                else sum(unrealised_eod)
+            end as unrealised_eod
+        from detail
+        group by core_sym
+        order by core_sym
+    """
 
 
 def build_compare_rows(safu_rows: dict[str, dict[str, Any]], db_rows: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
@@ -946,6 +1597,78 @@ def build_compare_rows(safu_rows: dict[str, dict[str, Any]], db_rows: dict[str, 
     return rows
 
 
+def skip_rows_missing_from_safu(
+    safu_rows: dict[str, dict[str, Any]],
+    db_rows: dict[str, dict[str, Any]],
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    comparable_safu_rows = dict(safu_rows)
+    comparable_db_rows = dict(db_rows)
+    skipped_rows: list[dict[str, Any]] = []
+
+    for symbol_key in sorted(set(db_rows) - set(safu_rows)):
+        db = db_rows[symbol_key]
+        skipped_rows.append(
+            {
+                "key": symbol_key,
+                "symbol": db.get("symbol") or symbol_key,
+                "source": source_display_label(db.get("source") or db.get("source_key") or ""),
+                "reason": "safu_symbol_missing",
+                "message": "Safu Overview WebSocket 未返回该 Symbol + Source，跳过 DB 对比",
+                "safu": None,
+                "db": db,
+            }
+        )
+        comparable_db_rows.pop(symbol_key, None)
+
+    return comparable_safu_rows, comparable_db_rows, skipped_rows
+
+
+def skip_mt5_rows_without_current_trade(
+    safu_rows: dict[str, dict[str, Any]],
+    db_rows: dict[str, dict[str, Any]],
+    *,
+    source_filter: str,
+    include_source_dimension: bool,
+) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], list[dict[str, Any]]]:
+    comparable_safu_rows = dict(safu_rows)
+    comparable_db_rows = dict(db_rows)
+    skipped_rows: list[dict[str, Any]] = []
+
+    # With ALL sources merged into one symbol row, an absent MT5 component
+    # cannot be distinguished safely from an existing MT4 component.
+    if source_filter != SOURCE_MT5 and not include_source_dimension:
+        return comparable_safu_rows, comparable_db_rows, skipped_rows
+
+    for symbol_key in sorted(set(safu_rows) | set(db_rows)):
+        safu = safu_rows.get(symbol_key)
+        db = db_rows.get(symbol_key)
+        row = safu or db or {}
+        row_source = overview_source_key(row.get("source_key") or row.get("source") or source_filter)
+        if row_source != SOURCE_MT5 or (safu is not None and db is not None):
+            continue
+
+        reason = "safu_no_current_trade" if safu is None else "db_no_current_trade"
+        skipped_rows.append(
+            {
+                "key": symbol_key,
+                "symbol": row.get("symbol") or symbol_key,
+                "source": source_display_label(row.get("source") or row_source),
+                "reason": reason,
+                "message": (
+                    "Safu MT5 无该品种当前交易，跳过对比"
+                    if safu is None
+                    else "MT5 数据库无该品种当前持仓，跳过对比"
+                ),
+                "safu": safu,
+                "db": db,
+            }
+        )
+        comparable_safu_rows.pop(symbol_key, None)
+        comparable_db_rows.pop(symbol_key, None)
+
+    return comparable_safu_rows, comparable_db_rows, skipped_rows
+
+
 def compare_symbol_rows(safu: dict[str, Any] | None, db: dict[str, Any] | None) -> list[dict[str, Any]]:
     if safu is None:
         return [{"field": "symbol", "safu": "missing", "db": db.get("symbol") if db else "", "diff": None, "tolerance": None, "message": "Safu Overview 未返回该 symbol"}]
@@ -958,9 +1681,26 @@ def compare_symbol_rows(safu: dict[str, Any] | None, db: dict[str, Any] | None) 
         db_raw_value = number_or_none(db.get(field))
         if field == "net_volume" and db_raw_value is None:
             continue
+        if field in {"unrealised_eod", "realised_mt", "volume_traded_usd"} and db_raw_value is None:
+            comparison_mode = "inverse_sign" if field in INVERSE_SIGN_COMPARE_FIELDS else "direct"
+            diffs.append(
+                {
+                    "field": field,
+                    "label": FIELD_LABELS[field],
+                    "safu": round(safu_raw_value or 0.0, 6),
+                    "db": None,
+                    "diff": None,
+                    "comparison_mode": comparison_mode,
+                    "tolerance": FIELD_TOLERANCES[field],
+                    "message": f"{FIELD_LABELS[field]} 数据库计算不可用",
+                }
+            )
+            continue
         safu_value = round(safu_raw_value or 0.0, 6)
         db_value = round(db_raw_value or 0.0, 6)
-        diff_value = round(safu_value - db_value, 6)
+        comparison_mode = "inverse_sign" if field in INVERSE_SIGN_COMPARE_FIELDS else "direct"
+        db_comparison_value = -db_value if comparison_mode == "inverse_sign" else db_value
+        diff_value = round(safu_value - db_comparison_value, 6)
         tolerance = FIELD_TOLERANCES[field]
         if abs(diff_value) > tolerance:
             diffs.append(
@@ -970,8 +1710,15 @@ def compare_symbol_rows(safu: dict[str, Any] | None, db: dict[str, Any] | None) 
                     "safu": safu_value,
                     "db": db_value,
                     "diff": diff_value,
+                    "raw_diff": round(safu_value - db_value, 6),
+                    "db_comparison_value": db_comparison_value,
+                    "comparison_mode": comparison_mode,
                     "tolerance": tolerance,
-                    "message": f"{FIELD_LABELS[field]} 不一致",
+                    "message": (
+                        f"{FIELD_LABELS[field]} 反号口径不一致"
+                        if comparison_mode == "inverse_sign"
+                        else f"{FIELD_LABELS[field]} 不一致"
+                    ),
                 }
             )
     return diffs

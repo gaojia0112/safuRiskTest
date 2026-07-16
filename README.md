@@ -399,6 +399,89 @@ Safu test / prod 支持刷新 token：
 - 如果接口返回 token 过期，后端会尝试使用 refresh token 刷新。
 - 如果 refresh token 也失效，需要重新登录并刷新 `.auth/`。
 
+### Safurisk 登录过期处理
+
+当接口返回以下错误时：
+
+```text
+code=10002
+Authentication token has expired
+Safurisk 登录态无效或已过期
+WebSocket auth error
+```
+
+说明 Access Token 已过期。如果 Refresh Token 仍有效，后端 REST 请求会尝试自动刷新并重试；如果 Refresh Token 也失效，或者 Overview WebSocket 建连时直接鉴权失败，需要执行下面的重新登录脚本。
+
+当前 Windows 主机不要求单独安装 Node.js，可以直接使用项目已经构建好的前端 Docker 镜像运行刷新脚本。
+
+#### 1. 刷新 Safu test 登录态
+
+Safu test 使用：
+
+```text
+环境：https://mercury-test.mohicanstech.com
+认证文件：.auth/storage.json
+```
+
+在项目根目录执行：
+
+```powershell
+docker run --rm -it `
+  --mount "type=bind,source=$($PWD.Path),target=/work" `
+  --workdir /work `
+  risk-data-tests-frontend `
+  node scripts/refresh-safurisk-auth.mjs --profile test
+```
+
+#### 2. 刷新 Safurisk prod 登录态
+
+Safurisk prod 使用：
+
+```text
+环境：https://safurisk.com
+认证文件：.auth/safurisk-prod.json
+```
+
+在项目根目录执行：
+
+```powershell
+docker run --rm -it `
+  --mount "type=bind,source=$($PWD.Path),target=/work" `
+  --workdir /work `
+  risk-data-tests-frontend `
+  node scripts/refresh-safurisk-auth.mjs --profile prod
+```
+
+如果登录需要 MFA，可以等待脚本提示后输入验证码，也可以通过参数传入当前验证码：
+
+```powershell
+docker run --rm -it `
+  --mount "type=bind,source=$($PWD.Path),target=/work" `
+  --workdir /work `
+  risk-data-tests-frontend `
+  node scripts/refresh-safurisk-auth.mjs --profile test --code 123456
+```
+
+将 `123456` 替换为当前有效的 MFA 验证码。不要把一次性验证码写入 Git。
+
+如果 `.env` 中安全配置了对应环境的 TOTP Secret，脚本可以自动生成验证码，无需人工输入。
+
+刷新成功后会看到：
+
+```text
+Safurisk auth refreshed: .auth/storage.json
+```
+
+或：
+
+```text
+Safurisk auth refreshed: .auth/safurisk-prod.json
+```
+
+`.auth/` 已 bind mount 到后端容器，刷新认证文件后通常不需要重新构建或重启 Docker，直接回到页面重新执行对比即可。如果浏览器仍显示旧错误，执行一次 `Ctrl + F5` 后重试。
+
+注意：`.env`、`.auth/storage.json`、`.auth/safurisk-prod.json` 都包含敏感认证信息，不允许打印 Token、上传到聊天工具或提交到 Git。
+
 RiskHub：
 
 - RiskHub 不需要 MFA。

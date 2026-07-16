@@ -15,20 +15,33 @@ if (args.help) {
 }
 
 const envPath = args.env || '.env';
-const storagePath = args.storage || '.auth/safurisk-prod.json';
 const env = parseEnv(await readTextIfExists(envPath));
-const baseUrl = resolveEnv(env.SAFURISK_PROD_BASE_URL, env) || 'https://safurisk.com';
-const email = resolveEnv(env.SAFURISK_PROD_USER, env) || resolveEnv(env.SAFURISK_USER, env);
-const password = resolveEnv(env.SAFURISK_PROD_PASSWORD, env) || resolveEnv(env.SAFURISK_PASSWORD, env);
-const totpSecret = resolveEnv(env.SAFURISK_PROD_TOTP_SECRET, env) || resolveEnv(env.SAFURISK_TOTP_SECRET, env);
+const profile = String(args.profile || 'prod').toLowerCase();
+if (!['prod', 'test'].includes(profile)) {
+  throw new Error(`Unsupported Safurisk profile: ${profile}. Expected prod or test.`);
+}
+const isTest = profile === 'test';
+const storagePath = args.storage || (isTest ? '.auth/storage.json' : '.auth/safurisk-prod.json');
+const baseUrl = isTest
+  ? resolveEnv(env.SAFURISK_TEST_BASE_URL, env) || 'https://mercury-test.mohicanstech.com'
+  : resolveEnv(env.SAFURISK_PROD_BASE_URL, env) || 'https://safurisk.com';
+const email = isTest
+  ? resolveEnv(env.SAFURISK_TEST_USER, env) || resolveEnv(env.SAFURISK_USER, env)
+  : resolveEnv(env.SAFURISK_PROD_USER, env) || resolveEnv(env.SAFURISK_USER, env);
+const password = isTest
+  ? resolveEnv(env.SAFURISK_TEST_PASSWORD, env) || resolveEnv(env.SAFURISK_PASSWORD, env)
+  : resolveEnv(env.SAFURISK_PROD_PASSWORD, env) || resolveEnv(env.SAFURISK_PASSWORD, env);
+const totpSecret = isTest
+  ? resolveEnv(env.SAFURISK_TEST_TOTP_SECRET, env) || resolveEnv(env.SAFURISK_TOTP_SECRET, env)
+  : resolveEnv(env.SAFURISK_PROD_TOTP_SECRET, env) || resolveEnv(env.SAFURISK_TOTP_SECRET, env);
 const configuredMfaCode =
   args.code ||
   process.env.SAFURISK_MFA_CODE ||
-  resolveEnv(env.SAFURISK_PROD_TOTP_CODE, env) ||
+  resolveEnv(isTest ? env.SAFURISK_TEST_TOTP_CODE : env.SAFURISK_PROD_TOTP_CODE, env) ||
   resolveEnv(env.SAFURISK_TOTP_CODE, env);
 
 if (!email || !password) {
-  throw new Error('Missing SAFURISK_PROD_USER/SAFURISK_PROD_PASSWORD or SAFURISK_USER/SAFURISK_PASSWORD in .env');
+  throw new Error(`Missing Safurisk ${profile} username or password in .env`);
 }
 
 const storageState = JSON.parse(await readTextIfExists(storagePath, '{"cookies":[],"origins":[]}'));
@@ -82,6 +95,8 @@ function parseArgs(argv) {
     else if (arg.startsWith('--code=')) parsed.code = arg.slice('--code='.length);
     else if (arg === '--env') parsed.env = argv[++index];
     else if (arg.startsWith('--env=')) parsed.env = arg.slice('--env='.length);
+    else if (arg === '--profile') parsed.profile = argv[++index];
+    else if (arg.startsWith('--profile=')) parsed.profile = arg.slice('--profile='.length);
     else if (arg === '--storage') parsed.storage = argv[++index];
     else if (arg.startsWith('--storage=')) parsed.storage = arg.slice('--storage='.length);
   }
@@ -90,10 +105,10 @@ function parseArgs(argv) {
 
 function printHelp() {
   console.log([
-    'Usage: node scripts/refresh-safurisk-auth.mjs [--code 123456]',
+    'Usage: node scripts/refresh-safurisk-auth.mjs [--profile prod|test] [--code 123456]',
     '',
     'Reads Safurisk credentials from .env, verifies MFA when required,',
-    'and writes fresh auth tokens to .auth/safurisk-prod.json.',
+    'and writes fresh auth tokens to the profile-specific storage state.',
   ].join('\n'));
 }
 

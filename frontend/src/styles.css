@@ -4491,6 +4491,72 @@ a {
   color: #c53030;
 }
 
+.safu-overview-page {
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin: 0;
+}
+
+.safu-overview-page .safu-overview-table {
+  width: 100%;
+  min-width: 0;
+  overflow-x: hidden;
+}
+
+.safu-overview-page .safu-overview-table .ant-table,
+.safu-overview-page .safu-overview-table .ant-table-container,
+.safu-overview-page .safu-overview-table table {
+  width: 100% !important;
+  min-width: 0 !important;
+}
+
+.safu-overview-page .safu-overview-table .ant-table-thead > tr > th,
+.safu-overview-page .safu-overview-table .ant-table-tbody > tr > td {
+  padding: 9px 5px;
+  font-size: 11px;
+}
+
+.safu-overview-page .safu-overview-table .ant-table-thead > tr > th {
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+  white-space: normal;
+}
+
+.safu-overview-page .safu-overview-table .compare-pair {
+  grid-template-columns: 27px minmax(0, 1fr);
+  gap: 2px 3px;
+  padding: 3px 2px;
+}
+
+.safu-overview-page .safu-overview-table .compare-pair span {
+  font-size: 9px;
+}
+
+.safu-overview-page .safu-overview-table .compare-pair b {
+  font-size: 10px;
+}
+
+.safu-overview-page .safu-overview-table .field-diff-list {
+  gap: 3px;
+}
+
+.safu-overview-page .safu-overview-table .field-diff-item {
+  display: flex;
+  min-width: 0;
+  padding: 3px 4px;
+  gap: 4px;
+  font-size: 9px;
+  line-height: 1.15;
+}
+
+.safu-overview-page .safu-overview-table .field-diff-item strong,
+.safu-overview-page .safu-overview-table .field-diff-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .trade-ticket-cell {
   display: grid;
   gap: 3px;

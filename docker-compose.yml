@@ -59,7 +59,7 @@ services:
       MYSQL_MT5_1_PASSWORD: ${MYSQL_MT5_1_PASSWORD:-}
       ALERT_DAILY_MONITORING_PAGE_SIZE: ${ALERT_DAILY_MONITORING_PAGE_SIZE:-50}
       ARTIFACT_DIR: /app/artifacts
-      HOST_ARTIFACT_DIR: ${HOST_ARTIFACT_DIR:-/Users/gaojia/Desktop/code/risk-data-tests/artifacts}
+      HOST_ARTIFACT_DIR: ${HOST_ARTIFACT_DIR:-./artifacts}
     ports:
       - "8000:8000"
     volumes:
