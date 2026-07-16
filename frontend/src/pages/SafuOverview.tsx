@@ -371,7 +371,7 @@ function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOve
         loading={loading}
         dataSource={rows}
         tableLayout="fixed"
-        scroll={{ x: 2180 }}
+        scroll={{ x: 2420 }}
         rowClassName={(row) => (row.result === 'PASS' ? 'overview-row-pass' : 'overview-row-fail')}
         pagination={{
           total: rows.length,
@@ -400,6 +400,8 @@ function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOve
           { title: 'REALISED EOD', width: 140, align: 'right' as const, render: (_value, row) => metricPair(row, 'realised_eod') },
           { title: 'REALISED MT', width: 130, align: 'right' as const, render: (_value, row) => metricPair(row, 'realised_mt') },
           { title: 'VOLUME TRADED USD', width: 155, align: 'right' as const, render: (_value, row) => metricPair(row, 'volume_traded_usd') },
+          { title: 'COMMISSION', width: 135, align: 'right' as const, render: (_value, row) => metricPair(row, 'commission') },
+          { title: 'REBATE', width: 150, render: () => <span className="overview-pending-field">开发正在优化中，待接入</span> },
           { title: '对比概览', dataIndex: 'diffs', width: 135, fixed: 'right', render: (_diffs, row) => <ComparisonSummary row={row} /> },
         ]}
       />
@@ -407,8 +409,8 @@ function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOve
   );
 }
 
-function metricPair(row: SafuOverviewRow, field: keyof Pick<SafuOverviewMetrics, 'net_lots' | 'long_lots' | 'short_lots' | 'net_volume' | 'market_volume_usd' | 'last_quote' | 'close_lots' | 'unrealised_eod' | 'realised_eod' | 'realised_mt' | 'volume_traded_usd' | 'company_pnl'>) {
-  const valueFormatter = field === 'realised_mt' || field === 'volume_traded_usd' ? fixedTwoDecimalCell : numberCell;
+function metricPair(row: SafuOverviewRow, field: keyof Pick<SafuOverviewMetrics, 'net_lots' | 'long_lots' | 'short_lots' | 'net_volume' | 'market_volume_usd' | 'last_quote' | 'close_lots' | 'unrealised_eod' | 'realised_eod' | 'realised_mt' | 'volume_traded_usd' | 'commission' | 'company_pnl'>) {
+  const valueFormatter = field === 'realised_mt' || field === 'volume_traded_usd' || field === 'commission' ? fixedTwoDecimalCell : numberCell;
   return (
     <ComparePair
       leftLabel="Safu"
@@ -497,6 +499,7 @@ const OVERVIEW_FIELD_LABELS: Record<string, string> = {
   net_lots: 'NET LOTS', long_lots: 'LONG LOTS', short_lots: 'SHORT LOTS', net_volume: 'NET VOLUME',
   company_pnl: 'COMPANY P&L', market_volume_usd: 'MARKET VOLUME USD', last_quote: 'LAST QUOTE', close_lots: 'CLOSE LOTS',
   unrealised_eod: 'UNREALISED EOD', realised_eod: 'REALISED EOD', realised_mt: 'REALISED MT', volume_traded_usd: 'VOLUME TRADED USD',
+  commission: 'COMMISSION',
 };
 
 function hasDiff(row: SafuOverviewRow, field: string) {

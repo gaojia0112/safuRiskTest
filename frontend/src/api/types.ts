@@ -427,6 +427,7 @@ export interface SafuOverviewMetrics {
   realised_eod: number | null;
   realised_mt: number | null;
   volume_traded_usd: number | null;
+  commission: number | null;
   company_pnl: number;
 }
 

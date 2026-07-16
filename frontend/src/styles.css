@@ -4511,7 +4511,7 @@ a {
 }
 
 .safu-overview-page .safu-overview-table table {
-  min-width: 2180px !important;
+  min-width: 2420px !important;
 }
 
 .safu-overview-page .safu-overview-table .ant-table-thead > tr > th,
@@ -4894,6 +4894,14 @@ a {
 .overview-diff-sheet .fail-value,
 .overview-diff-sheet td:first-child strong {
   color: #e11d2e;
+}
+
+.overview-pending-field {
+  display: inline-block;
+  color: #9a6a16;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
 }
 
 .safu-overview-page .safu-overview-table .field-diff-list {

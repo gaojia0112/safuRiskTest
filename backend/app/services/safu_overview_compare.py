@@ -25,8 +25,8 @@ from app.services.safu_trade_records_compare import mt5_db_host, mt5_db_name, mt
 from app.services.target_resolver import _SafuriskSyncClient, _extract_rows, _raise_for_safurisk_business_error
 
 
-COMPARE_FIELDS = ["net_lots", "long_lots", "short_lots", "net_volume", "market_volume_usd", "last_quote", "close_lots", "unrealised_eod", "realised_eod", "realised_mt", "volume_traded_usd", "company_pnl"]
-INVERSE_SIGN_COMPARE_FIELDS = {"net_lots", "net_volume", "market_volume_usd", "unrealised_eod", "realised_eod", "realised_mt"}
+COMPARE_FIELDS = ["net_lots", "long_lots", "short_lots", "net_volume", "market_volume_usd", "last_quote", "close_lots", "unrealised_eod", "realised_eod", "realised_mt", "volume_traded_usd", "commission", "company_pnl"]
+INVERSE_SIGN_COMPARE_FIELDS = {"net_lots", "net_volume", "market_volume_usd", "unrealised_eod", "realised_eod", "realised_mt", "commission"}
 FIELD_LABELS = {
     "net_lots": "NET LOTS",
     "long_lots": "LONG LOTS",
@@ -39,6 +39,7 @@ FIELD_LABELS = {
     "realised_eod": "REALISED EOD",
     "realised_mt": "REALISED MT",
     "volume_traded_usd": "VOLUME TRADED USD",
+    "commission": "COMMISSION",
     "company_pnl": "COMPANY P&L",
 }
 FIELD_TOLERANCES = {
@@ -53,6 +54,7 @@ FIELD_TOLERANCES = {
     "realised_eod": 0.01,
     "realised_mt": 0.01,
     "volume_traded_usd": 0.01,
+    "commission": 0.01,
     "company_pnl": 0.01,
 }
 SYMBOL_KEYS = [
@@ -79,6 +81,7 @@ FIELD_ALIASES = {
     "realised_eod": ["realisedEod", "realizedEod", "realised_eod", "realized_eod", "REALISED EOD", "REALIZED EOD"],
     "realised_mt": ["realisedMt", "realizedMt", "realised_mt", "realized_mt", "REALISED MT", "REALIZED MT"],
     "volume_traded_usd": ["volumeTradedUsd", "volumeTradedUSD", "volume_traded_usd", "VOLUME TRADED USD", "Volume Traded USD"],
+    "commission": ["commission", "Commission", "COMMISSION"],
     "company_pnl": [
         "companyPnl",
         "companyPNL",
@@ -457,6 +460,7 @@ def decode_overview_protobuf_rows(payload: bytes) -> list[dict[str, Any]]:
                 "symbol": symbol,
                 "source": text_or_empty(fields.get(12)),
                 "book": text_or_empty(fields.get(15)),
+                "commission": number_or_none(fields.get(6)),
                 "net_lots": number_or_none(fields.get(17)),
                 "long_lots": number_or_none(fields.get(18)),
                 "short_lots": number_or_none(fields.get(19)),
@@ -863,6 +867,7 @@ def aggregate_safu_rows(rows: list[dict[str, Any]], *, include_source_dimension:
                 "realised_eod": 0.0,
                 "realised_mt": 0.0,
                 "volume_traded_usd": 0.0,
+                "commission": 0.0,
                 "company_pnl": 0.0,
             },
         )
@@ -1037,6 +1042,7 @@ def merge_symbol_summaries(*summaries: dict[str, dict[str, Any]]) -> dict[str, d
                     "realised_eod": 0.0,
                     "realised_mt": 0.0,
                     "volume_traded_usd": 0.0,
+                    "commission": 0.0,
                     "company_pnl": 0.0,
                 },
             )
@@ -1151,6 +1157,7 @@ def normalize_db_row(row: dict[str, Any], source: str) -> dict[str, Any]:
         "realised_eod": None,
         "realised_mt": 0.0,
         "volume_traded_usd": 0.0,
+        "commission": None,
         "company_pnl": round(number_or_none(row.get("company_pnl")) or 0.0, 4),
     }
 
@@ -1165,10 +1172,12 @@ def attach_market_snapshot(
             row["market_volume_usd"] = None
             row["last_quote"] = None
             row["close_lots"] = None
+            row["commission"] = None
             continue
         row["market_volume_usd"] = snapshot.get("market_volume_usd")
         row["last_quote"] = snapshot.get("last_quote")
         row["close_lots"] = snapshot.get("close_lots")
+        row["commission"] = snapshot.get("commission")
     return summary
 
 
@@ -1206,6 +1215,7 @@ def fetch_postgres_market_snapshot(
             "market_volume_usd": rounded_or_none(row.get("market_volume_usd"), 6),
             "last_quote": rounded_or_none(row.get("last_quote"), 6),
             "close_lots": rounded_or_none(row.get("close_lots"), 6),
+            "commission": rounded_or_none(row.get("commission"), 6),
         }
     return result
 
@@ -1230,7 +1240,8 @@ def postgres_market_snapshot_sql(*, mt_server: int, symbol_table: str) -> str:
         close_summary as (
             select
                 c.symbol,
-                sum(case when c.cent = 1 then c.volume / 100.0 else c.volume end) as close_lots
+                sum(case when c.cent = 1 then c.volume / 100.0 else c.volume end) as close_lots,
+                sum(case when c.cent = 1 then c.commission / 100.0 else c.commission end) as commission
             from public.base_close_today c
             where c.mt_server = {mt_server}
               and c.cmd in (0, 1)
@@ -1259,7 +1270,8 @@ def postgres_market_snapshot_sql(*, mt_server: int, symbol_table: str) -> str:
                      * ((ticks.ask + ticks.bid) / 2.0)
                      * ticks.rate
             end as market_volume_usd,
-            coalesce(closed.close_lots, 0) as close_lots
+            coalesce(closed.close_lots, 0) as close_lots,
+            coalesce(closed.commission, 0) as commission
         from symbols keys
         left join open_summary opened on opened.symbol = keys.symbol
         left join close_summary closed on closed.symbol = keys.symbol
@@ -1983,7 +1995,7 @@ def compare_symbol_rows(safu: dict[str, Any] | None, db: dict[str, Any] | None) 
         db_raw_value = number_or_none(db.get(field))
         if field == "net_volume" and db_raw_value is None:
             continue
-        if field in {"market_volume_usd", "last_quote", "close_lots", "unrealised_eod", "realised_eod", "realised_mt", "volume_traded_usd"} and db_raw_value is None:
+        if field in {"market_volume_usd", "last_quote", "close_lots", "unrealised_eod", "realised_eod", "realised_mt", "volume_traded_usd", "commission"} and db_raw_value is None:
             comparison_mode = "inverse_sign" if field in INVERSE_SIGN_COMPARE_FIELDS else "direct"
             diffs.append(
                 {
