@@ -73,6 +73,7 @@ from app.services.reports import create_report_snapshot_for_run
 from app.services.safu_alter_compare import run_safu_alter_compare
 from app.services.safu_overview_compare import run_safu_overview_compare
 from app.services.safu_trade_records_compare import run_safu_trade_records_compare
+from app.services.watchlist_automation import run_watchlist_automation
 from app.services.target_resolver import DIMENSION_KEYS, resolve_monitor_targets, target_dimensions
 
 
@@ -168,6 +169,41 @@ def save_safu_overview_report(payload: dict[str, Any]) -> dict[str, Any]:
         }
     except Exception as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.post("/watch-list/run")
+async def run_watch_list(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    try:
+        body = payload if isinstance(payload, dict) else {}
+        return await run_watchlist_automation(
+            count=body.get("count", 1),
+            name_prefix=body.get("name_prefix", "Auto Watchlist"),
+            run_lifecycle_tests=bool(body.get("run_lifecycle_tests", False)),
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
+@router.get("/watch-list/screenshots/{run_id}/{filename}")
+def get_watch_list_screenshot(run_id: str, filename: str) -> FileResponse:
+    safe_run_id = all(char.isalnum() or char in {"_", "-"} for char in run_id)
+    safe_filename = (
+        filename.endswith(".png")
+        and all(char.isalnum() or char in {"_", "-", "."} for char in filename)
+    )
+    if not safe_run_id or not safe_filename:
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    screenshot_path = Path(settings.artifact_dir) / "watch-list" / run_id / filename
+    if not screenshot_path.is_file():
+        raise HTTPException(status_code=404, detail="Screenshot not found")
+    return FileResponse(
+        screenshot_path,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "no-store, max-age=0",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.post("/time-decay/report/save")

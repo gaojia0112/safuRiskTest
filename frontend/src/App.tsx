@@ -1,4 +1,4 @@
-import { Activity, BellRing, FileJson, FileSpreadsheet, FileText, GitCompareArrows, LineChart, PlayCircle, Radar, ShieldCheck, Table2, UsersRound } from 'lucide-react';
+import { Activity, BellRing, FileJson, FileSpreadsheet, FileText, GitCompareArrows, LineChart, ListPlus, PlayCircle, Radar, ShieldCheck, Table2, UsersRound } from 'lucide-react';
 import { Layout, Menu, Typography } from 'antd';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import TimeDecayCompare from './pages/TimeDecayCompare';
@@ -6,6 +6,7 @@ import Alerts from './pages/Alerts';
 import ActiveTraders from './pages/ActiveTraders';
 import SafuTradeRecords from './pages/SafuTradeRecords';
 import SafuOverview from './pages/SafuOverview';
+import WatchListAutomation from './pages/WatchListAutomation';
 
 const { Header, Sider, Content } = Layout;
 
@@ -40,6 +41,7 @@ export default function App() {
             'active-traders-compare-submodule',
             'safu-overview-module',
             'safu-overview-compare-submodule',
+            'watch-list-module',
           ]}
           selectedKeys={[selectedKey]}
           items={[
@@ -227,6 +229,18 @@ export default function App() {
               ],
             },
             {
+              key: 'watch-list-module',
+              icon: <ListPlus size={18} />,
+              label: 'Watch List',
+              children: [
+                {
+                  key: 'watch-list-automation',
+                  icon: <PlayCircle size={16} />,
+                  label: <Link to="/watch-list">自动化执行</Link>,
+                },
+              ],
+            },
+            {
               key: 'safu-overview-module',
               icon: <Radar size={18} />,
               label: 'Safu Overview',
@@ -311,6 +325,7 @@ export default function App() {
             <Route path="/active-traders/report" element={<ActiveTraders view="report" />} />
             <Route path="/safu-overview" element={<SafuOverview view="overview" />} />
             <Route path="/safu-overview/report" element={<SafuOverview view="report" />} />
+            <Route path="/watch-list" element={<WatchListAutomation />} />
             <Route path="*" element={<Navigate to="/time-decay/close" replace />} />
           </Routes>
         </Content>
@@ -320,6 +335,7 @@ export default function App() {
 }
 
 function selectedMenuKey(pathname: string) {
+  if (pathname.startsWith('/watch-list')) return 'watch-list-automation';
   if (pathname.startsWith('/safu-overview/report')) return 'safu-overview-report';
   if (pathname.startsWith('/safu-overview')) return 'safu-overview-overview';
   if (pathname.startsWith('/active-traders/report')) return 'active-traders-report';
@@ -338,6 +354,7 @@ function selectedMenuKey(pathname: string) {
 }
 
 function topbarTitleFor(selectedKey: string) {
+  if (selectedKey === 'watch-list-automation') return 'Watch List · Playwright 自动化';
   if (selectedKey === 'safu-overview-overview') return 'Safu Overview · 对比执行';
   if (selectedKey === 'safu-overview-report') return 'Safu Overview · 报告';
   if (selectedKey === 'active-traders-overview') return '今日活跃用户 · 对比执行';

@@ -22,6 +22,7 @@ import type {
   SafuTradeRecordsRun,
   TargetInventoryOverview,
   TimeDecayRiskhubJson,
+  WatchListAutomationRun,
 } from './types';
 
 export type SaveReportResponse = {
@@ -182,6 +183,11 @@ export const api = {
     request<SaveReportResponse>('/api/safu-overview/report/save', {
       method: 'POST',
       body: JSON.stringify(payload),
+    }),
+  runWatchListAutomation: (count: number, namePrefix: string, runLifecycleTests = false) =>
+    request<WatchListAutomationRun>('/api/watch-list/run', {
+      method: 'POST',
+      body: JSON.stringify({ count, name_prefix: namePrefix, run_lifecycle_tests: runLifecycleTests }),
     }),
   saveTimeDecayReport: (runId?: string) =>
     request<SaveReportResponse>('/api/time-decay/report/save', {

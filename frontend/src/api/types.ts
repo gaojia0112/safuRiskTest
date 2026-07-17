@@ -496,6 +496,46 @@ export interface SafuOverviewRun {
   local_report_url?: string;
 }
 
+export interface WatchListAutomationStep {
+  name: string;
+  status: 'PASS' | 'FAIL' | 'ERROR' | 'SKIP';
+  message: string;
+  watchlist?: string;
+  before?: string[];
+  after?: string[];
+  report_page?: string;
+  report_url?: string;
+  screenshot_url?: string;
+  options?: string[];
+  request_verified?: boolean;
+  empty_result?: boolean;
+  submitted?: boolean;
+  selected_watchlist?: string;
+}
+
+export interface WatchListAutomationRun {
+  module: 'watch-list';
+  status: 'PASS' | 'FAIL';
+  started_at: string;
+  finished_at: string;
+  duration_ms: number;
+  page_url: string;
+  requested_count: number;
+  created_count: number;
+  name_prefix: string;
+  created_names: string[];
+  remaining_created_names: string[];
+  deleted_count: number;
+  run_lifecycle_tests: boolean;
+  pass_steps: number;
+  skip_steps: number;
+  fail_steps: number;
+  report_pass_pages: string[];
+  report_fail_pages: string[];
+  steps: WatchListAutomationStep[];
+  message: string;
+}
+
 export interface AutomationDefinition {
   id: string;
   name: string;
