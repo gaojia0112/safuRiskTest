@@ -497,6 +497,7 @@ export interface SafuOverviewRun {
 }
 
 export interface WatchListAutomationStep {
+  phase?: 'watchlist_creation' | 'report_watchlist_check';
   name: string;
   status: 'PASS' | 'FAIL' | 'ERROR' | 'SKIP';
   message: string;
@@ -505,16 +506,20 @@ export interface WatchListAutomationStep {
   after?: string[];
   report_page?: string;
   report_url?: string;
+  target_url?: string;
   screenshot_url?: string;
   options?: string[];
   request_verified?: boolean;
   empty_result?: boolean;
   submitted?: boolean;
   selected_watchlist?: string;
+  expected_watchlists?: string[];
+  visible_watchlists?: string[];
+  missing_watchlists?: string[];
 }
 
 export interface WatchListAutomationRun {
-  module: 'watch-list';
+  module: 'watch-list' | 'watch-list-filters';
   status: 'PASS' | 'FAIL';
   started_at: string;
   finished_at: string;
@@ -532,6 +537,9 @@ export interface WatchListAutomationRun {
   fail_steps: number;
   report_pass_pages: string[];
   report_fail_pages: string[];
+  run_id: string;
+  creation_steps: WatchListAutomationStep[];
+  report_steps: WatchListAutomationStep[];
   steps: WatchListAutomationStep[];
   message: string;
 }

@@ -45,6 +45,9 @@ class Settings(BaseSettings):
 
     artifact_dir: Path = Path("/app/artifacts")
     host_artifact_dir: Path | None = None
+    # Watchlist UI evidence is transient and is served back to the automation page.
+    # Keep it outside the repository-backed artifact volume.
+    watchlist_screenshot_dir: Path = Path("/tmp/risk-data-tests-watchlist-screenshots")
 
     request_timeout_seconds: int = 30
 

@@ -54,6 +54,15 @@ async def run_watchlist_automation(
     )
 
 
+async def inspect_watchlist_report_filters() -> dict[str, Any]:
+    """Inspect report dropdowns without creating, renaming, or deleting Watchlists."""
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(
+        _WATCHLIST_POOL,
+        _inspect_watchlist_report_filters_sync,
+    )
+
+
 def _run_watchlist_automation_sync(
     count: int,
     prefix: str,
@@ -79,8 +88,26 @@ def _run_watchlist_automation_sync(
     page_url = f"{str(settings.safurisk_test_base_url).rstrip('/')}/watch-list"
     storage_path = Path(settings.safurisk_test_storage_state_path)
 
-    def record(name: str, status: str, message: str, **details: Any) -> None:
-        steps.append({"name": name, "status": status, "message": message, **details})
+    def record(
+        name: str,
+        status: str,
+        message: str,
+        *,
+        phase: str | None = None,
+        **details: Any,
+    ) -> None:
+        resolved_phase = phase or (
+            "report_watchlist_check" if details.get("report_page") else "watchlist_creation"
+        )
+        steps.append(
+            {
+                "name": name,
+                "status": status,
+                "message": message,
+                "phase": resolved_phase,
+                **details,
+            }
+        )
 
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
@@ -90,9 +117,15 @@ def _run_watchlist_automation_sync(
         context = browser.new_context(**context_kwargs)
         page = context.new_page()
         try:
-            page.goto(page_url, wait_until="networkidle", timeout=60_000)
+            page.goto(page_url, wait_until="domcontentloaded", timeout=60_000)
+            page.wait_for_timeout(2_000)
             tab_bar = page.locator(".watchlist-tab-bar")
-            tab_bar.wait_for(state="visible", timeout=30_000)
+            if tab_bar.count() == 0 or not tab_bar.is_visible():
+                raise ValueError(
+                    "未进入可执行的 Watch List 页面；"
+                    f"当前页面 URL：{page.url}"
+                )
+            tab_bar.wait_for(state="visible", timeout=15_000)
             public_tab = tab_bar.locator(".watchlist-tab-public")
             public_ok = (
                 public_tab.count() == 1
@@ -133,19 +166,8 @@ def _run_watchlist_automation_sync(
             _verify_overflow_controls(page, record)
             _verify_batch_confirmation(page, "Delete all other", record)
             _verify_batch_confirmation(page, "Delete all tabs", record)
-
             if created_names:
                 _verify_single_tab_entries(page, created_names[0], record)
-                _verify_report_watchlist_filters(
-                    page,
-                    base_url=str(settings.safurisk_test_base_url).rstrip("/"),
-                    custom_watchlist=created_names[0],
-                    screenshot_run_id=suffix,
-                    storage_path=storage_path,
-                    record=record,
-                )
-                _navigate_page(page, page_url)
-                tab_bar.wait_for(state="visible", timeout=30_000)
 
             if run_lifecycle_tests and created_names:
                 first_name = created_names[0]
@@ -216,10 +238,36 @@ def _run_watchlist_automation_sync(
                 )
 
         except PlaywrightTimeoutError as exc:
-            record("Playwright 执行", "ERROR", f"页面等待超时：{exc}")
+            screenshot_url = _save_report_screenshot(
+                page,
+                run_id=suffix,
+                page_name="Watch List Entry",
+            )
+            record(
+                "Watch List 页面入口",
+                "ERROR",
+                f"页面等待超时：{exc}",
+                phase="watchlist_creation",
+                report_page="Watch List",
+                report_url=page.url,
+                screenshot_url=screenshot_url,
+            )
             _cleanup_created_tabs(page, created_names, deleted_names, record)
         except Exception as exc:
-            record("Playwright 执行", "ERROR", f"交互执行失败：{exc}")
+            screenshot_url = _save_report_screenshot(
+                page,
+                run_id=suffix,
+                page_name="Watch List Entry",
+            )
+            record(
+                "Watch List 页面入口",
+                "ERROR",
+                f"交互执行失败：{exc}",
+                phase="watchlist_creation",
+                report_page="Watch List",
+                report_url=page.url,
+                screenshot_url=screenshot_url,
+            )
             _cleanup_created_tabs(page, created_names, deleted_names, record)
         finally:
             context.close()
@@ -236,6 +284,12 @@ def _run_watchlist_automation_sync(
         str(step["report_page"])
         for step in steps
         if step.get("report_page") and step["status"] in {"FAIL", "ERROR"}
+    ]
+    creation_steps = [
+        step for step in steps if step.get("phase") == "watchlist_creation"
+    ]
+    report_steps = [
+        step for step in steps if step.get("phase") == "report_watchlist_check"
     ]
     return {
         "module": "watch-list",
@@ -256,11 +310,130 @@ def _run_watchlist_automation_sync(
         "fail_steps": failed,
         "report_pass_pages": report_pass_pages,
         "report_fail_pages": report_fail_pages,
+        "run_id": suffix,
+        "creation_steps": creation_steps,
+        "report_steps": report_steps,
         "steps": steps,
         "message": (
             f"创建 {len(created_names)}/{count} 个 Watchlist；"
             f"删除 {len(deleted_names)} 个；规则失败 {failed} 项"
         ),
+    }
+
+
+def _inspect_watchlist_report_filters_sync() -> dict[str, Any]:
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError as exc:
+        raise RuntimeError("backend missing playwright dependency; rebuild backend image first") from exc
+
+    started = perf_counter()
+    started_at = datetime.now().isoformat(timespec="seconds")
+    run_id = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    base_url = str(settings.safurisk_test_base_url).rstrip("/")
+    page_url = f"{base_url}/watch-list"
+    storage_path = Path(settings.safurisk_test_storage_state_path)
+    steps: list[dict[str, Any]] = []
+    current_watchlists: list[str] = []
+
+    def record(name: str, status: str, message: str, **details: Any) -> None:
+        steps.append(
+            {
+                "name": name,
+                "status": status,
+                "message": message,
+                "phase": "report_watchlist_check",
+                **details,
+            }
+        )
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch(headless=True, args=["--no-sandbox"])
+        context = browser.new_context(
+            storage_state=str(storage_path) if storage_path.exists() else None,
+            viewport={"width": 1600, "height": 900},
+        )
+        page = context.new_page()
+        try:
+            _navigate_page(page, page_url)
+            if _is_auth_gate_page(page):
+                screenshot_url = _save_report_screenshot(
+                    page, run_id=run_id, page_name="Watch List Entry"
+                )
+                record(
+                    "读取当前 Watchlist",
+                    "ERROR",
+                    "进入 Watch List 页面时停留在 Safurisk 认证门禁页，无法读取当前自定义 Watchlist",
+                    report_page="Watch List",
+                    report_url=page.url,
+                    screenshot_url=screenshot_url,
+                )
+            else:
+                tab_bar = page.locator(".watchlist-tab-bar")
+                tab_bar.wait_for(state="visible", timeout=30_000)
+                current_watchlists = _custom_tab_names(page)
+                # Safurisk may rotate session tokens while loading Watch List.
+                # Persist the refreshed state before opening isolated report contexts.
+                context.storage_state(path=str(storage_path))
+                _verify_report_watchlist_filters(
+                    page,
+                    base_url=base_url,
+                    created_watchlists=current_watchlists,
+                    screenshot_run_id=run_id,
+                    storage_path=storage_path,
+                    record=record,
+                )
+        except Exception as exc:
+            screenshot_url = _save_report_screenshot(
+                page, run_id=run_id, page_name="Watch List Entry"
+            )
+            record(
+                "读取当前 Watchlist",
+                "ERROR",
+                f"查看 10 个模块前读取 Watchlist 失败：{exc}",
+                report_page="Watch List",
+                report_url=page.url,
+                screenshot_url=screenshot_url,
+            )
+        finally:
+            context.close()
+            browser.close()
+
+    failed = sum(1 for step in steps if step["status"] in {"FAIL", "ERROR"})
+    pass_pages = [
+        str(step["report_page"])
+        for step in steps
+        if step.get("report_page") and step["status"] == "PASS"
+    ]
+    fail_pages = [
+        str(step["report_page"])
+        for step in steps
+        if step.get("report_page") and step["status"] in {"FAIL", "ERROR"}
+    ]
+    return {
+        "module": "watch-list-filters",
+        "status": "PASS" if failed == 0 else "FAIL",
+        "started_at": started_at,
+        "finished_at": datetime.now().isoformat(timespec="seconds"),
+        "duration_ms": round((perf_counter() - started) * 1000),
+        "page_url": page_url,
+        "requested_count": 0,
+        "created_count": 0,
+        "name_prefix": "",
+        "created_names": current_watchlists,
+        "remaining_created_names": current_watchlists,
+        "deleted_count": 0,
+        "run_lifecycle_tests": False,
+        "pass_steps": sum(1 for step in steps if step["status"] == "PASS"),
+        "skip_steps": 0,
+        "fail_steps": failed,
+        "report_pass_pages": pass_pages,
+        "report_fail_pages": fail_pages,
+        "run_id": run_id,
+        "creation_steps": [],
+        "report_steps": steps,
+        "steps": steps,
+        "message": f"已检查 {len(pass_pages) + len(fail_pages)} 个模块；失败 {failed} 项",
     }
 
 
@@ -360,7 +533,7 @@ def _verify_report_watchlist_filters(
     page: Any,
     *,
     base_url: str,
-    custom_watchlist: str,
+    created_watchlists: list[str],
     screenshot_run_id: str,
     storage_path: Path,
     record: Any,
@@ -383,6 +556,7 @@ def _verify_report_watchlist_filters(
             "报表 Watchlist 筛选",
             "FAIL",
             message,
+            phase="report_watchlist_check",
             report_page=page_name,
             report_url=current_page.url,
             screenshot_url=screenshot_url,
@@ -405,6 +579,15 @@ def _verify_report_watchlist_filters(
                     page.wait_for_load_state("domcontentloaded", timeout=10_000)
                 except Exception:
                     pass
+            if _is_auth_gate_page(page):
+                record_failure(
+                    page,
+                    page_name,
+                    "目标报表页面未加载；实际页面停留在 Safurisk 认证门禁页，"
+                    "因此无法检查 Login 与 Watchlist 筛选栏",
+                    target_url=f"{base_url}{route}",
+                )
+                continue
             panel = _open_filter_panel(page)
             if panel is None:
                 record_failure(
@@ -441,36 +624,73 @@ def _verify_report_watchlist_filters(
             dropdown = page.locator(".ant-select-dropdown:visible").last
             dropdown.wait_for(state="visible", timeout=5_000)
             dropdown.get_by_text("Public", exact=True).wait_for(state="visible", timeout=10_000)
-            selected_watchlist = custom_watchlist
-            try:
-                dropdown.get_by_text(custom_watchlist, exact=True).wait_for(
-                    state="visible", timeout=5_000
+            missing_watchlists = _missing_created_watchlists(
+                page, dropdown, watchlist_select, created_watchlists
+            )
+            for _sync_attempt in range(3):
+                if not missing_watchlists:
+                    break
+                page.keyboard.press("Escape")
+                page.reload(wait_until="domcontentloaded", timeout=60_000)
+                page.wait_for_timeout(1_500)
+                panel = _open_filter_panel(page)
+                if panel is None:
+                    continue
+                watchlist_label = panel.get_by_text("Watchlist", exact=True)
+                watchlist_select = (
+                    watchlist_label.first.locator("../..").locator(".ant-select").first
                 )
-            except Exception:
-                visible_options = [
-                    value.strip()
-                    for value in dropdown.locator(
-                        ".ant-select-item-option-content"
-                    ).all_inner_texts()
-                    if value.strip()
-                ]
-                custom_options = [value for value in visible_options if value != "Public"]
-                if not custom_options:
-                    raise ValueError("Watchlist 下拉没有可选的自定义列表")
-                selected_watchlist = custom_options[0]
+                watchlist_select.wait_for(state="visible", timeout=5_000)
+                watchlist_select.click()
+                dropdown = page.locator(".ant-select-dropdown:visible").last
+                dropdown.wait_for(state="visible", timeout=5_000)
+                dropdown.get_by_text("Public", exact=True).wait_for(
+                    state="visible", timeout=10_000
+                )
+                missing_watchlists = _missing_created_watchlists(
+                    page, dropdown, watchlist_select, created_watchlists
+                )
+            if missing_watchlists:
+                search_input = watchlist_select.locator('input[role="combobox"]')
+                if search_input.count():
+                    search_input.fill(missing_watchlists[0])
+                    page.wait_for_timeout(500)
+                visible_options = _visible_watchlist_options(dropdown)
+                record_failure(
+                    page,
+                    page_name,
+                    "Watchlist 下拉未同步本轮创建的数据："
+                    + ", ".join(missing_watchlists),
+                    expected_watchlists=created_watchlists,
+                    visible_watchlists=visible_options,
+                    missing_watchlists=missing_watchlists,
+                )
+                continue
+            selected_watchlist = created_watchlists[0] if created_watchlists else "Public"
+            search_input = watchlist_select.locator('input[role="combobox"]')
+            # In standalone inspection mode there may be no expected custom name.
+            # Do not type "Public" into the searchable select: that filters every
+            # custom Watchlist out of the dropdown and produces a misleading
+            # screenshot containing Public only. Keep the dropdown unfiltered so
+            # the screenshot shows Public plus the currently visible custom lists.
+            if search_input.count() and selected_watchlist != "Public":
+                search_input.fill(selected_watchlist)
+                page.wait_for_timeout(500)
+            dropdown.get_by_text(selected_watchlist, exact=True).wait_for(
+                state="visible", timeout=5_000
+            )
             option_texts = [
                 value.strip()
                 for value in dropdown.locator(".ant-select-item-option-content").all_inner_texts()
                 if value.strip()
             ]
-            # Both exact options were awaited above. A virtualized Ant dropdown may
-            # recycle off-screen option nodes before all_inner_texts() is evaluated.
             public_ok = True
-            custom_ok = True
+            custom_ok = not missing_watchlists
             if "Public" not in option_texts:
                 option_texts.insert(0, "Public")
-            if selected_watchlist not in option_texts:
-                option_texts.append(selected_watchlist)
+            for created_name in created_watchlists:
+                if created_name not in option_texts:
+                    option_texts.append(created_name)
             if not public_ok or not custom_ok:
                 page.keyboard.press("Escape")
                 record_failure(
@@ -489,6 +709,11 @@ def _verify_report_watchlist_filters(
                     request_markers.append(payload[:500])
 
             page.on("request", capture_request)
+            options_screenshot_url = _save_report_screenshot(
+                page,
+                run_id=screenshot_run_id,
+                page_name=f"{page_name} Watchlist Options",
+            )
             dropdown.get_by_text(selected_watchlist, exact=True).click()
             page.wait_for_timeout(500)
             selection_item = watchlist_select.locator(".ant-select-selection-item")
@@ -515,11 +740,6 @@ def _verify_report_watchlist_filters(
                 "selected_watchlist": selected_watchlist,
             }
             if filter_applied:
-                screenshot_url = _save_report_screenshot(
-                    page,
-                    run_id=screenshot_run_id,
-                    page_name=page_name,
-                )
                 record(
                     "报表 Watchlist 筛选",
                     "PASS",
@@ -528,9 +748,13 @@ def _verify_report_watchlist_filters(
                     if empty_result
                     else f"Login 筛选栏包含 Watchlist 单选下拉及 Public/自定义列表；"
                     f"已选择 {selected_watchlist}，筛选请求已携带 Watchlist 条件",
+                    phase="report_watchlist_check",
                     report_page=page_name,
                     report_url=page.url,
-                    screenshot_url=screenshot_url,
+                    screenshot_url=options_screenshot_url,
+                    expected_watchlists=created_watchlists,
+                    visible_watchlists=option_texts,
+                    missing_watchlists=[],
                     **result_details,
                 )
             else:
@@ -547,6 +771,13 @@ def _verify_report_watchlist_filters(
                 f"页面筛选交互失败：{exc}",
             )
         finally:
+            try:
+                # Preserve any token rotation performed by this report page so the
+                # next standalone context and the next automation run do not reuse
+                # an already invalidated storage state.
+                report_context.storage_state(path=str(storage_path))
+            except Exception:
+                pass
             report_context.close()
 
 
@@ -570,6 +801,15 @@ def _open_filter_panel(page: Any) -> Any | None:
                     continue
         page.wait_for_timeout(800)
     return None
+
+
+def _is_auth_gate_page(page: Any) -> bool:
+    try:
+        password = page.locator('input[type="password"]:visible')
+        login_button = page.get_by_role("button", name="Login", exact=True)
+        return password.count() > 0 and login_button.count() > 0
+    except Exception:
+        return False
 
 
 def _navigate_page(page: Any, url: str) -> None:
@@ -612,12 +852,40 @@ def _content_result_is_empty(page: Any) -> bool:
     return data_rows.count() == 0
 
 
+def _missing_created_watchlists(
+    page: Any,
+    dropdown: Any,
+    watchlist_select: Any,
+    created_watchlists: list[str],
+) -> list[str]:
+    search_input = watchlist_select.locator('input[role="combobox"]')
+    missing: list[str] = []
+    for name in created_watchlists:
+        if search_input.count():
+            search_input.fill(name)
+            page.wait_for_timeout(350)
+        if dropdown.get_by_text(name, exact=True).count() == 0:
+            missing.append(name)
+    if search_input.count():
+        search_input.fill("")
+        page.wait_for_timeout(250)
+    return missing
+
+
+def _visible_watchlist_options(dropdown: Any) -> list[str]:
+    return [
+        value.strip()
+        for value in dropdown.locator(".ant-select-item-option-content").all_inner_texts()
+        if value.strip()
+    ]
+
+
 def _save_report_screenshot(page: Any, *, run_id: str, page_name: str) -> str | None:
     safe_page_name = "-".join(
         part.lower() for part in page_name.replace("&", " and ").split() if part
     )
     filename = f"{safe_page_name or 'report-page'}.png"
-    screenshot_dir = Path(settings.artifact_dir) / "watch-list" / run_id
+    screenshot_dir = settings.watchlist_screenshot_dir / run_id
     screenshot_path = screenshot_dir / filename
     try:
         screenshot_dir.mkdir(parents=True, exist_ok=True)

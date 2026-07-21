@@ -189,6 +189,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ count, name_prefix: namePrefix, run_lifecycle_tests: runLifecycleTests }),
     }),
+  inspectWatchListReportFilters: () =>
+    request<WatchListAutomationRun>('/api/watch-list/inspect-report-filters', {
+      method: 'POST',
+    }),
   saveTimeDecayReport: (runId?: string) =>
     request<SaveReportResponse>('/api/time-decay/report/save', {
       method: 'POST',

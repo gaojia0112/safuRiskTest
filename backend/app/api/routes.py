@@ -73,7 +73,7 @@ from app.services.reports import create_report_snapshot_for_run
 from app.services.safu_alter_compare import run_safu_alter_compare
 from app.services.safu_overview_compare import run_safu_overview_compare
 from app.services.safu_trade_records_compare import run_safu_trade_records_compare
-from app.services.watchlist_automation import run_watchlist_automation
+from app.services.watchlist_automation import inspect_watchlist_report_filters, run_watchlist_automation
 from app.services.target_resolver import DIMENSION_KEYS, resolve_monitor_targets, target_dimensions
 
 
@@ -184,6 +184,14 @@ async def run_watch_list(payload: dict[str, Any] | None = None) -> dict[str, Any
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
+@router.post("/watch-list/inspect-report-filters")
+async def inspect_watch_list_report_filters() -> dict[str, Any]:
+    try:
+        return await inspect_watchlist_report_filters()
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
+
+
 @router.get("/watch-list/screenshots/{run_id}/{filename}")
 def get_watch_list_screenshot(run_id: str, filename: str) -> FileResponse:
     safe_run_id = all(char.isalnum() or char in {"_", "-"} for char in run_id)
@@ -193,7 +201,7 @@ def get_watch_list_screenshot(run_id: str, filename: str) -> FileResponse:
     )
     if not safe_run_id or not safe_filename:
         raise HTTPException(status_code=404, detail="Screenshot not found")
-    screenshot_path = Path(settings.artifact_dir) / "watch-list" / run_id / filename
+    screenshot_path = settings.watchlist_screenshot_dir / run_id / filename
     if not screenshot_path.is_file():
         raise HTTPException(status_code=404, detail="Screenshot not found")
     return FileResponse(
