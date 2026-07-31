@@ -15,6 +15,7 @@ from psycopg import sql
 from psycopg.rows import dict_row
 
 from app.core.config import settings
+from app.db.pg_retry import pg_connect_with_retry, pg_query_with_retry
 from app.services.auth_state import BrowserStorageState
 
 
@@ -143,14 +144,12 @@ def fetch_db_accounts(api_rows: list[dict[str, Any]]) -> dict[str, Any]:
     if not group_names:
         return result
 
-    with psycopg.connect(
+    with pg_connect_with_retry(
         host=settings.safu_test_db_host,
         port=settings.safu_test_db_port,
         dbname=settings.safu_test_db_name,
         user=settings.safu_test_db_user,
         password=settings.safu_test_db_password,
-        row_factory=dict_row,
-        connect_timeout=20,
     ) as connection:
         with connection.cursor() as cursor:
             cursor.execute(
@@ -242,14 +241,12 @@ def fetch_crm_accounts(api_rows: list[dict[str, Any]]) -> dict[int, dict[str, An
         return {}
 
     accounts: dict[int, dict[str, Any]] = {}
-    with psycopg.connect(
+    with pg_connect_with_retry(
         host=settings.crm_db_host,
         port=settings.crm_db_port,
         dbname=settings.crm_db_name,
         user=settings.crm_db_user,
         password=settings.crm_db_password,
-        row_factory=dict_row,
-        connect_timeout=20,
     ) as connection:
         with connection.cursor() as cursor:
             cursor.execute(

@@ -30,6 +30,8 @@ services:
       SAFURISK_STORAGE_STATE_PATH: /app/.auth/safurisk-prod.json
       SAFURISK_TEST_BASE_URL: ${SAFURISK_TEST_BASE_URL:-https://mercury-test.mohicanstech.com}
       SAFURISK_TEST_STORAGE_STATE_PATH: /app/.auth/storage.json
+      SAFURISK_TEST_USER: ${SAFURISK_TEST_USER:-${SAFURISK_USER:-}}
+      SAFURISK_TEST_PASSWORD: ${SAFURISK_TEST_PASSWORD:-${SAFURISK_PASSWORD:-}}
       RISKHUB_WEB_BASE_URL: https://riskhub-mh.sigmarisk.com.au
       RISKHUB_API_BASE_URL: https://api-mh.sigmarisk.com.au
       RISKHUB_STORAGE_STATE_PATH: /app/.auth/riskhub.json

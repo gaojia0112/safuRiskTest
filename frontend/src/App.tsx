@@ -1,4 +1,4 @@
-import { Activity, BellRing, FileJson, FileSpreadsheet, FileText, GitCompareArrows, LineChart, ListPlus, PlayCircle, Radar, ShieldCheck, Table2, UsersRound } from 'lucide-react';
+import { Activity, BellRing, FileJson, FileSpreadsheet, FileText, Gauge, GitCompareArrows, LineChart, ListPlus, PlayCircle, Radar, ShieldAlert, ShieldCheck, Table2, UsersRound } from 'lucide-react';
 import { Layout, Menu, Typography } from 'antd';
 import { Link, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import TimeDecayCompare from './pages/TimeDecayCompare';
@@ -7,6 +7,7 @@ import ActiveTraders from './pages/ActiveTraders';
 import SafuTradeRecords from './pages/SafuTradeRecords';
 import SafuOverview from './pages/SafuOverview';
 import WatchListAutomation from './pages/WatchListAutomation';
+import RateLimitSecurity from './pages/RateLimitSecurity';
 
 const { Header, Sider, Content } = Layout;
 
@@ -29,20 +30,7 @@ export default function App() {
         <Menu
           mode="inline"
           inlineIndent={16}
-          defaultOpenKeys={[
-            'time-decay-module',
-            'time-decay-close-submodule',
-            'time-decay-open-submodule',
-            'time-decay-close-open-submodule',
-            'safu-alter-module',
-            'safu-alter-case-submodule',
-            'safu-alter-trade-records-submodule',
-            'active-traders-module',
-            'active-traders-compare-submodule',
-            'safu-overview-module',
-            'safu-overview-compare-submodule',
-            'watch-list-module',
-          ]}
+          defaultOpenKeys={[]}
           selectedKeys={[selectedKey]}
           items={[
             {
@@ -241,6 +229,18 @@ export default function App() {
               ],
             },
             {
+              key: 'security-module',
+              icon: <ShieldAlert size={18} />,
+              label: 'Security Testing',
+              children: [
+                {
+                  key: 'rate-limit-security',
+                  icon: <Gauge size={16} />,
+                  label: <Link to="/security/rate-limit">API Rate Limit</Link>,
+                },
+              ],
+            },
+            {
               key: 'safu-overview-module',
               icon: <Radar size={18} />,
               label: 'Safu Overview',
@@ -326,6 +326,7 @@ export default function App() {
             <Route path="/safu-overview" element={<SafuOverview view="overview" />} />
             <Route path="/safu-overview/report" element={<SafuOverview view="report" />} />
             <Route path="/watch-list" element={<WatchListAutomation />} />
+            <Route path="/security/rate-limit" element={<RateLimitSecurity />} />
             <Route path="*" element={<Navigate to="/time-decay/close" replace />} />
           </Routes>
         </Content>
@@ -335,6 +336,7 @@ export default function App() {
 }
 
 function selectedMenuKey(pathname: string) {
+  if (pathname.startsWith('/security/rate-limit')) return 'rate-limit-security';
   if (pathname.startsWith('/watch-list')) return 'watch-list-automation';
   if (pathname.startsWith('/safu-overview/report')) return 'safu-overview-report';
   if (pathname.startsWith('/safu-overview')) return 'safu-overview-overview';
@@ -354,6 +356,7 @@ function selectedMenuKey(pathname: string) {
 }
 
 function topbarTitleFor(selectedKey: string) {
+  if (selectedKey === 'rate-limit-security') return 'Security · API Rate Limit';
   if (selectedKey === 'watch-list-automation') return 'Watch List · Playwright 自动化';
   if (selectedKey === 'safu-overview-overview') return 'Safu Overview · 对比执行';
   if (selectedKey === 'safu-overview-report') return 'Safu Overview · 报告';

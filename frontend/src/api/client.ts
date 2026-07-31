@@ -23,6 +23,8 @@ import type {
   TargetInventoryOverview,
   TimeDecayRiskhubJson,
   WatchListAutomationRun,
+  RateLimitScenario,
+  RateLimitSecurityRun,
 } from './types';
 
 export type SaveReportResponse = {
@@ -192,6 +194,11 @@ export const api = {
   inspectWatchListReportFilters: () =>
     request<WatchListAutomationRun>('/api/watch-list/inspect-report-filters', {
       method: 'POST',
+    }),
+  runRateLimitSecurity: (scenario: RateLimitScenario) =>
+    request<RateLimitSecurityRun>('/api/security/rate-limit/run', {
+      method: 'POST',
+      body: JSON.stringify({ scenario, confirmed: true }),
     }),
   saveTimeDecayReport: (runId?: string) =>
     request<SaveReportResponse>('/api/time-decay/report/save', {

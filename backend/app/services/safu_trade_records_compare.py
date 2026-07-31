@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections import defaultdict
 from datetime import datetime
 from decimal import Decimal
-from time import perf_counter
+from time import perf_counter, sleep
 from typing import Any
 from uuid import uuid4
 
@@ -15,6 +16,56 @@ from pymysql.cursors import DictCursor
 
 from app.core.config import settings
 from app.services.safu_alter_compare import TOKEN_EXPIRED_CODES, auth_headers, fetch_api_cases, refresh_safurisk_token
+
+logger = logging.getLogger(__name__)
+
+
+def mysql_query_with_retry(
+    *,
+    query: str,
+    params: tuple | list | None = None,
+    fetch: str = "all",
+    max_retries: int = 3,
+    retry_delay: float = 2.0,
+    **connect_kwargs: Any,
+) -> list[dict] | dict | None:
+    """Execute a MySQL query with automatic retry on connection loss.
+
+    Wraps pymysql.connect() with retry logic to handle transient network
+    errors such as:
+      "Can not read response from server. Expected to read 4 bytes,
+       read 0 bytes before connection was unexpectedly lost."
+    This is common when connecting to a remote MySQL server across an
+    unstable cross-border network.
+    """
+    connect_kwargs.setdefault("write_timeout", 30)
+    last_error: Exception | None = None
+    for attempt in range(1, max_retries + 1):
+        try:
+            with pymysql.connect(**connect_kwargs) as connection:
+                with connection.cursor() as cursor:
+                    cursor.execute(query, params or ())
+                    if fetch == "one":
+                        return cursor.fetchone()
+                    return cursor.fetchall()
+        except (pymysql.OperationalError, pymysql.InterfaceError) as e:
+            last_error = e
+            if attempt < max_retries:
+                logger.warning(
+                    "MySQL query failed (attempt %d/%d), retrying in %.1fs: %s",
+                    attempt,
+                    max_retries,
+                    retry_delay * attempt,
+                    e,
+                )
+                sleep(retry_delay * attempt)
+            else:
+                logger.error(
+                    "MySQL query failed after %d attempts: %s",
+                    max_retries,
+                    e,
+                )
+    raise last_error  # type: ignore[misc]
 
 
 TARGET_STATUS = "monitoring"
@@ -298,7 +349,9 @@ def fetch_mt4_trades(logins: set[int]) -> dict[int, list[dict[str, Any]]]:
     placeholders = ", ".join(["%s"] * len(login_list))
     query = MT4_TRADES_SQL.format(placeholders=placeholders)
     params = [*login_list, "1970-01-01 00:00:00"]
-    with pymysql.connect(
+    rows = mysql_query_with_retry(
+        query=query,
+        params=params,
         host=settings.mt_db_host,
         port=settings.mt_db_port,
         user=settings.mt_db_user,
@@ -308,10 +361,8 @@ def fetch_mt4_trades(logins: set[int]) -> dict[int, list[dict[str, Any]]]:
         cursorclass=DictCursor,
         connect_timeout=20,
         read_timeout=60,
-    ) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(query, params)
-            rows = [normalize_mt4_trade(row) for row in cursor.fetchall()]
+    )
+    rows = [normalize_mt4_trade(row) for row in rows]
     return group_trades_by_login(rows)
 
 
@@ -321,7 +372,9 @@ def fetch_mt5_trades(logins: set[int]) -> dict[int, list[dict[str, Any]]]:
     login_list = sorted(logins)
     placeholders = ", ".join(["%s"] * len(login_list))
     query = MT5_ORDERS_HISTORY_SQL.format(placeholders=placeholders)
-    with pymysql.connect(
+    rows = mysql_query_with_retry(
+        query=query,
+        params=login_list,
         host=mt5_db_host(),
         port=mt5_db_port(),
         user=mt5_db_user(),
@@ -331,10 +384,8 @@ def fetch_mt5_trades(logins: set[int]) -> dict[int, list[dict[str, Any]]]:
         cursorclass=DictCursor,
         connect_timeout=20,
         read_timeout=60,
-    ) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(query, login_list)
-            rows = [normalize_mt5_trade(row) for row in cursor.fetchall()]
+    )
+    rows = [normalize_mt5_trade(row) for row in rows]
     return group_trades_by_login(rows)
 
 

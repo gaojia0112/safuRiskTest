@@ -70,6 +70,7 @@ from app.services.local_test_reports import (
 )
 from app.services.monitor_runner import run_monitor
 from app.services.reports import create_report_snapshot_for_run
+from app.services.rate_limit_security import run_rate_limit_security_test
 from app.services.safu_alter_compare import run_safu_alter_compare
 from app.services.safu_overview_compare import run_safu_overview_compare
 from app.services.safu_trade_records_compare import run_safu_trade_records_compare
@@ -86,6 +87,17 @@ TIME_DECAY_REPORT_NAME = "Time Decay Report"
 @router.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@router.post("/security/rate-limit/run")
+async def run_rate_limit_security(payload: dict[str, Any] | None = None) -> dict[str, Any]:
+    try:
+        body = payload if isinstance(payload, dict) else {}
+        if body.get("confirmed") is not True:
+            raise ValueError("执行限流安全测试前必须确认仅在测试环境运行")
+        return await run_rate_limit_security_test(str(body.get("scenario") or ""))
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=str(exc)) from exc
 
 
 @router.post("/safu-alter/run")

@@ -11,6 +11,7 @@ import psycopg
 from psycopg.rows import dict_row
 
 from app.core.config import settings
+from app.db.pg_retry import pg_query_with_retry
 from app.services.auth_state import BrowserStorageState
 
 
@@ -187,18 +188,16 @@ async def refresh_safurisk_token(client: httpx.AsyncClient) -> bool:
 
 
 def fetch_db_cases(status: str) -> list[dict[str, Any]]:
-    with psycopg.connect(
+    rows = pg_query_with_retry(
+        query=SQL,
+        params=(status,),
         host=settings.safu_test_db_host,
         port=settings.safu_test_db_port,
         dbname=settings.safu_test_db_name,
         user=settings.safu_test_db_user,
         password=settings.safu_test_db_password,
-        row_factory=dict_row,
-        connect_timeout=20,
-    ) as connection:
-        with connection.cursor() as cursor:
-            cursor.execute(SQL, (status,))
-            return [dict(row) for row in cursor.fetchall()]
+    )
+    return [dict(row) for row in rows]
 
 
 def auth_headers() -> dict[str, str]:

@@ -103,7 +103,9 @@ class BrowserStorageState:
 
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary_path = self.path.with_suffix(f"{self.path.suffix}.tmp")
+        temporary_path.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
+        temporary_path.replace(self.path)
 
     def inferred_headers(self, origin_url: str) -> dict[str, str]:
         local_storage = self.local_storage_for_origin(origin_url)

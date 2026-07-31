@@ -4504,6 +4504,100 @@ a {
   overflow-x: auto;
 }
 
+.safu-overview-page .safu-overview-table .ant-table-body {
+  overflow-y: auto !important;
+  scrollbar-gutter: stable;
+}
+
+.safu-overview-page .safu-overview-table .ant-table-body::-webkit-scrollbar {
+  width: 10px;
+  height: 10px;
+}
+
+.safu-overview-page .safu-overview-table .ant-table-body::-webkit-scrollbar-thumb {
+  border: 2px solid transparent;
+  border-radius: 999px;
+  background: #91aaa4;
+  background-clip: padding-box;
+}
+
+.safu-overview-page .safu-overview-table .ant-table-body::-webkit-scrollbar-track {
+  background: #edf3f1;
+}
+
+.overview-report-toolbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  align-items: center;
+  padding: 6px 10px;
+  border-bottom: 1px solid #d9e1df;
+  background: #f8fbfa;
+}
+
+.safu-overview-report-view .page-heading {
+  margin-bottom: 0;
+}
+
+.safu-overview-report-view .page-heading .page-kicker,
+.safu-overview-report-view .page-heading .ant-typography-secondary {
+  display: none;
+}
+
+.safu-overview-report-view .page-heading h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.safu-overview-report-view .allure-hero {
+  padding: 8px 10px;
+}
+
+.safu-overview-report-view .allure-kicker {
+  display: none;
+}
+
+.safu-overview-report-view .allure-hero h2 {
+  font-size: 15px;
+}
+
+.safu-overview-report-view .allure-verdict {
+  min-width: 96px;
+  padding: 5px 8px;
+}
+
+.safu-overview-report-view .allure-meta-grid {
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  padding: 0 10px 4px;
+}
+
+.safu-overview-report-view .allure-meta-grid .basic-info-row {
+  min-height: 28px;
+  padding-block: 3px;
+}
+
+.safu-overview-report-view .allure-summary-grid {
+  gap: 5px;
+}
+
+.safu-overview-report-view .allure-metric {
+  min-height: 48px;
+  padding: 5px 8px;
+}
+
+.safu-overview-report-view .allure-metric strong {
+  margin: 2px 0;
+  font-size: 15px;
+}
+
+.safu-overview-report-view .allure-panel-head {
+  padding: 6px 10px;
+}
+
+.safu-overview-report-view .allure-panel .ant-alert {
+  padding: 6px 10px;
+}
+
 .safu-overview-page .safu-overview-table .ant-table,
 .safu-overview-page .safu-overview-table .ant-table-container {
   width: 100% !important;
@@ -5128,4 +5222,16 @@ a {
   border-color: rgba(214, 69, 69, 0.24);
   background: rgba(214, 69, 69, 0.055);
   color: #c53030;
+}
+
+.rate-limit-scenario-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+@media (max-width: 960px) {
+  .rate-limit-scenario-grid {
+    grid-template-columns: 1fr;
+  }
 }

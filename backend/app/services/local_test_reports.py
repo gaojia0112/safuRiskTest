@@ -3,7 +3,7 @@ from __future__ import annotations
 import html
 import json
 import shutil
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -110,8 +110,7 @@ def write_safu_overview_test_report(result: dict[str, Any]) -> dict[str, str]:
     report_dir = _local_report_dir("safu-overview")
     report_dir.mkdir(parents=True, exist_ok=True)
 
-    run_id = str(result.get("run_id") or "safu_overview")
-    filename = f"{_safe_filename(run_id)}.html"
+    filename = _safu_overview_report_filename(result)
     report_path = report_dir / filename
     latest_path = report_dir / "latest.html"
     latest_json_path = report_dir / "latest.json"
@@ -123,6 +122,7 @@ def write_safu_overview_test_report(result: dict[str, Any]) -> dict[str, str]:
 
     return {
         "type": "safu_overview_html_report",
+        "filename": filename,
         "path": str(report_path),
         "latest_path": str(latest_path),
         "latest_json_path": str(latest_json_path),
@@ -1218,7 +1218,7 @@ def _pagination_script() -> str:
 </script>"""
 
 
-def _render_safu_overview_html(payload: dict[str, Any]) -> str:
+def _render_safu_overview_html_legacy(payload: dict[str, Any]) -> str:
     rows = sorted(
         list(payload.get("rows") or []),
         key=lambda row: (0 if row.get("result") == "FAIL" else 1, str(row.get("symbol") or "")),
@@ -1309,7 +1309,7 @@ def _render_safu_overview_html(payload: dict[str, Any]) -> str:
           <tr>
             <th>结果</th><th>Symbol</th><th>Source</th>
             <th class="num">NET LOTS</th><th class="num">LONG LOTS</th><th class="num">SHORT LOTS</th>
-            <th class="num">NET VOLUME</th><th class="num">COMPANY P&amp;L</th><th class="num">MARKET VOLUME USD</th><th class="num">LAST QUOTE</th><th class="num">CLOSE LOTS</th><th class="num">UNREALISED EOD</th><th class="num">REALISED EOD</th><th class="num">REALISED MT</th><th class="num">VOLUME TRADED USD</th><th class="num">COMMISSION</th><th>REBATE</th>
+            <th class="num">NET VOLUME</th><th class="num">COMPANY P&amp;L</th><th class="num">MARKET VOLUME USD</th><th class="num">LAST QUOTE</th><th class="num">CLOSE LOTS</th><th class="num">LONG VWAP</th><th class="num">SHORT VWAP</th><th class="num">PROFIT PER MILLION</th><th class="num">UNREALISED EOD</th><th class="num">REALISED EOD</th><th class="num">UNREALISED MT</th><th class="num">REALISED MT</th><th class="num">SWAP EOD</th><th class="num">VOLUME TRADED USD</th><th class="num">COMMISSION</th><th>REBATE</th>
             <th>字段差异</th><th>说明</th>
           </tr>
         </thead>
@@ -1337,7 +1337,154 @@ def _render_safu_overview_html(payload: dict[str, Any]) -> str:
 </html>"""
 
 
-def _safu_overview_case_row(row: dict[str, Any]) -> str:
+def _render_safu_overview_html(payload: dict[str, Any]) -> str:
+    rows = sorted(
+        list(payload.get("rows") or []),
+        key=lambda row: (0 if row.get("result") != "PASS" else 1, str(row.get("symbol") or "")),
+    )
+    total = len(rows)
+    passed = sum(1 for row in rows if row.get("result") == "PASS")
+    failed = total - passed
+    pass_rate = round((passed / total) * 100, 2) if total else 0
+    generated_at = datetime.utcnow().isoformat(timespec="seconds")
+    dimensions = payload.get("group_by_labels") or payload.get("group_by") or []
+    dimension_label = " + ".join(str(value) for value in dimensions) or "-"
+    sources = sorted({str(row.get("source") or "") for row in rows if row.get("source")})
+    source_options = "".join(f'<option value="{_escape(source)}">{_escape(source)}</option>' for source in sources)
+
+    return f"""<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Safu Overview Report - {_escape(payload.get('run_id'))}</title>
+  <style>
+    :root {{ --green:#0f8f83; --green-soft:#eaf7f4; --red:#d64545; --red-soft:#fff0f0; --border:#dfe8e4; --text:#14201f; --muted:#66736f; --head:#f5f8f7; }}
+    * {{ box-sizing:border-box; }}
+    body {{ margin:0; background:#eef4f2; color:var(--text); font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif; }}
+    .page {{ width:100%; padding:18px 22px 24px; }}
+    .hero,.panel,.metric {{ background:#fff; border:1px solid var(--border); border-radius:8px; box-shadow:0 8px 24px rgba(19,45,42,.05); }}
+    .hero {{ padding:16px 18px; display:flex; justify-content:space-between; gap:16px; align-items:center; }}
+    h1,h2,p {{ margin:0; }} h1 {{ font-size:22px; }} h2 {{ font-size:16px; }}
+    .muted {{ color:var(--muted); font-size:12px; line-height:1.65; }}
+    .status {{ display:inline-flex; align-items:center; justify-content:center; border-radius:999px; padding:4px 9px; font-size:11px; font-weight:800; }}
+    .status-PASS {{ background:#e9f8ef; color:#16794c; }} .status-FAIL {{ background:var(--red-soft); color:#b42318; }} .status-ERROR {{ background:#f1e8ff; color:#6a35c9; }}
+    .grid {{ display:grid; grid-template-columns:repeat(6,minmax(130px,1fr)); gap:10px; margin:12px 0; }}
+    .metric {{ padding:11px 13px; }} .metric span {{ color:var(--muted); font-size:11px; }} .metric strong {{ display:block; margin-top:4px; font-size:19px; }}
+    .panel {{ padding:14px; margin-top:12px; }}
+    .panel-head {{ display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px; }}
+    .filters {{ display:grid; grid-template-columns:minmax(260px,360px) 160px 130px 130px auto; gap:10px; align-items:end; justify-content:start; margin-bottom:10px; }}
+    label {{ display:grid; gap:5px; color:#263a36; font-size:12px; font-weight:750; }}
+    input,select,button {{ height:34px; border:1px solid #b9cbc6; border-radius:7px; background:#fff; color:#172b27; padding:0 10px; font:inherit; font-weight:600; }}
+    input::placeholder {{ color:#687d77; opacity:1; font-weight:500; }}
+    select option {{ color:#172b27; background:#fff; }}
+    input:focus,select:focus {{ outline:2px solid rgba(15,143,131,.18); border-color:var(--green); }}
+    button {{ cursor:pointer; font-weight:650; }} button:hover {{ border-color:var(--green); color:var(--green); }} button:disabled {{ cursor:not-allowed; opacity:.45; }}
+    .table-shell {{ border:1px solid var(--border); border-radius:8px; overflow-x:scroll; overflow-y:auto; max-height:66vh; scrollbar-gutter:stable both-edges; }}
+    .top-scrollbar {{ overflow-x:scroll; overflow-y:hidden; height:16px; margin-bottom:5px; border:1px solid var(--border); border-radius:7px; background:#edf4f2; }}
+    .top-scrollbar-content {{ width:2440px; height:1px; }}
+    .top-scrollbar::-webkit-scrollbar {{ height:12px; }}
+    .top-scrollbar::-webkit-scrollbar-thumb {{ background:#789e95; border:2px solid #edf4f2; border-radius:999px; }}
+    .top-scrollbar::-webkit-scrollbar-thumb:hover {{ background:#4f7f75; }}
+    .top-scrollbar::-webkit-scrollbar-track {{ background:#edf4f2; }}
+    .table-shell::-webkit-scrollbar {{ width:12px; height:12px; }}
+    .table-shell::-webkit-scrollbar-thumb {{ background:#9fb8b2; border:3px solid #edf4f2; border-radius:999px; }}
+    .table-shell::-webkit-scrollbar-thumb:hover {{ background:#6f948b; }}
+    .table-shell::-webkit-scrollbar-track {{ background:#edf4f2; }}
+    table {{ width:max-content; min-width:2440px; border-collapse:separate; border-spacing:0; font-size:12px; }}
+    th,td {{ min-width:104px; padding:8px 7px; border-right:1px solid #dfe9e5; border-bottom:1px solid #dfe9e5; text-align:left; vertical-align:top; background:#fff; }}
+    th {{ position:sticky; top:0; z-index:4; background:#eaf2ef; color:#263a36; font-size:11px; font-weight:850; letter-spacing:.01em; white-space:nowrap; }}
+    th:nth-child(1),td:nth-child(1) {{ position:sticky; left:0; min-width:72px; z-index:3; }}
+    th:nth-child(2),td:nth-child(2) {{ position:sticky; left:72px; min-width:120px; z-index:3; }}
+    th:nth-child(1),th:nth-child(2) {{ z-index:6; background:var(--head); }}
+    tr:nth-child(even) td {{ background:#f8fbfa; }} tr:nth-child(even) td:nth-child(1),tr:nth-child(even) td:nth-child(2) {{ background:#f8fbfa; }}
+    tr:hover td, tr:hover td:nth-child(1), tr:hover td:nth-child(2) {{ background:#eaf7f4; }}
+    td.num,th.num {{ text-align:right; }}
+    .pair {{ display:grid; grid-template-columns:30px minmax(60px,1fr); gap:3px 4px; text-align:right; line-height:1.35; }} .pair span {{ color:#5c716b; font-size:10px; font-weight:650; }} .pair b {{ color:#20332f; font-size:12px; font-weight:750; overflow-wrap:anywhere; }}
+    .pair-mismatch b {{ color:var(--red); }}
+    .result-cell {{ display:grid; justify-items:start; gap:4px; }}
+    .detail-toggle {{ height:auto; padding:1px 0; border:0; background:transparent; color:var(--green); font-size:10px; font-weight:700; white-space:nowrap; }}
+    .detail-row[hidden] {{ display:none; }} .detail-row td {{ position:static!important; padding:10px 14px; background:#f8fbfa!important; }}
+    .detail-content {{ max-width:1180px; }} .detail-title {{ display:flex; justify-content:space-between; gap:12px; margin-bottom:7px; }}
+    .diffs {{ display:grid; gap:4px; min-width:210px; }} .diff {{ padding:5px 6px; border:1px solid rgba(214,69,69,.18); border-radius:5px; background:#fff7f7; }} .diff strong {{ display:block; color:#b42318; }}
+    .pager-row {{ display:flex; justify-content:space-between; align-items:center; gap:12px; margin-top:10px; }} .pager {{ display:flex; align-items:center; gap:6px; }} .pager button.active {{ background:var(--green); border-color:var(--green); color:#fff; }}
+    .empty {{ padding:26px; text-align:center; color:var(--muted); }} .footer {{ margin-top:12px; color:var(--muted); font-size:11px; }}
+    @media(max-width:1100px) {{ .filters {{ grid-template-columns:minmax(240px,1fr) 1fr 1fr; }} }}
+    @media(max-width:900px) {{ .grid {{ grid-template-columns:repeat(2,minmax(0,1fr)); }} .filters {{ grid-template-columns:1fr 1fr; }} .hero {{ align-items:flex-start; }} }}
+    @media print {{ body {{ background:#fff; }} .page {{ padding:0; }} .filters,.pager-row {{ display:none; }} .table-shell {{ max-height:none; overflow:visible; }} th {{ position:static; }} }}
+  </style>
+</head>
+<body>
+<main class="page">
+  <section class="hero">
+    <div><div class="muted">PLAYWRIGHT UI AUTOMATION · Safu Overview</div><h1>Safu Overview 测试报告</h1><p class="muted">Run: {_escape(payload.get('run_id'))} · 生成时间: {_escape(generated_at)}</p></div>
+    <span class="status status-{_escape(payload.get('status'))}">{_escape(payload.get('status'))}</span>
+  </section>
+  <section class="grid">
+    {_metric('测试用例', total)}{_metric('通过', passed)}{_metric('失败', failed)}{_metric('通过率', f'{pass_rate}%')}{_metric('WS Frames', payload.get('websocket_frame_count', 0))}{_metric('耗时', f"{payload.get('duration_ms', 0)}ms")}
+  </section>
+  <section class="panel">
+    <div class="panel-head"><div><h2>对比结果</h2><p class="muted">失败数据在前，成功数据在后；维度：{_escape(dimension_label)}。列表支持筛选、双向滚动和本地分页。</p></div><span id="visibleSummary" class="muted"></span></div>
+    <div class="filters">
+      <label>按 Symbol 查询<input id="symbolFilter" type="search" placeholder="输入完整或部分 Symbol" /></label>
+      <label>Source<select id="sourceFilter"><option value="">全部 Source</option>{source_options}</select></label>
+      <label>结果<select id="resultFilter"><option value="">全部结果</option><option value="FAIL">FAIL</option><option value="PASS">PASS</option><option value="ERROR">ERROR</option></select></label>
+      <label>每页条数<select id="pageSize"><option>10</option><option selected>20</option><option>50</option><option>100</option></select></label>
+      <button id="resetFilters" type="button">重置条件</button>
+    </div>
+    <div id="topScrollbar" class="top-scrollbar" aria-label="表格横向滚动轴"><div class="top-scrollbar-content"></div></div>
+    <div class="table-shell">
+      <table id="overviewTable">
+        <thead><tr>
+          <th>结果</th><th>Symbol</th><th>Source</th><th class="num">NET LOTS</th><th class="num">LONG LOTS</th><th class="num">SHORT LOTS</th><th class="num">NET VOLUME</th><th class="num">COMPANY P&amp;L</th><th class="num">MARKET VOLUME USD</th><th class="num">LAST QUOTE</th><th class="num">CLOSE LOTS</th><th class="num">LONG VWAP</th><th class="num">SHORT VWAP</th><th class="num">PROFIT PER MILLION</th><th class="num">UNREALISED EOD</th><th class="num">REALISED EOD</th><th class="num">UNREALISED MT</th><th class="num">REALISED MT</th><th class="num">SWAP EOD</th><th class="num">VOLUME TRADED USD</th><th class="num">COMMISSION</th>
+        </tr></thead>
+        <tbody>{''.join(_safu_overview_case_row(row) for row in rows)}</tbody>
+      </table>
+      <div id="emptyState" class="empty" hidden>没有符合当前条件的数据</div>
+    </div>
+    <div class="pager-row"><span id="pageInfo" class="muted"></span><div id="pager" class="pager"></div></div>
+  </section>
+  <div class="footer">该 HTML 为独立离线报告；筛选和分页在浏览器本地执行，不会修改测试结果。</div>
+</main>
+<script>
+(() => {{
+  const table=document.getElementById('overviewTable'), shell=document.querySelector('.table-shell'), topScrollbar=document.getElementById('topScrollbar'), allRows=[...table.tBodies[0].querySelectorAll('.result-row')];
+  const symbol=document.getElementById('symbolFilter'), source=document.getElementById('sourceFilter'), result=document.getElementById('resultFilter'), size=document.getElementById('pageSize');
+  const pager=document.getElementById('pager'), info=document.getElementById('pageInfo'), summary=document.getElementById('visibleSummary'), empty=document.getElementById('emptyState');
+  let page=1, filtered=[];
+  const button=(text,target,disabled=false,active=false)=>{{ const b=document.createElement('button'); b.type='button'; b.textContent=text; b.disabled=disabled; if(active)b.className='active'; b.onclick=()=>{{page=target;render();}}; return b; }};
+  function apply() {{
+    const q=symbol.value.trim().toUpperCase(), src=source.value, res=result.value;
+    filtered=allRows.filter(row=>(!q||row.dataset.symbol.includes(q))&&(!src||row.dataset.source===src)&&(!res||row.dataset.result===res));
+    page=1; render();
+  }}
+  function render() {{
+    const pageSize=Number(size.value)||20, pages=Math.max(1,Math.ceil(filtered.length/pageSize)); page=Math.min(page,pages);
+    const start=(page-1)*pageSize, end=Math.min(start+pageSize,filtered.length), visible=new Set(filtered.slice(start,end));
+    allRows.forEach(row=>{{row.hidden=!visible.has(row);const detail=row.nextElementSibling;if(detail&&detail.classList.contains('detail-row'))detail.hidden=true;}}); empty.hidden=filtered.length!==0; table.hidden=filtered.length===0;
+    info.textContent=`共 ${{filtered.length}} 条 · 第 ${{page}}/${{pages}} 页 · 当前 ${{filtered.length?start+1:0}}-${{end}} 条`;
+    summary.textContent=`筛选结果 ${{filtered.length}} / 总计 ${{allRows.length}}`;
+    pager.replaceChildren(); pager.append(button('上一页',Math.max(1,page-1),page===1));
+    let from=Math.max(1,page-2),to=Math.min(pages,page+2); if(from>1)pager.append(button('1',1,false,page===1));
+    if(from>2){{const s=document.createElement('span');s.textContent='…';pager.append(s);}}
+    for(let p=from;p<=to;p++)pager.append(button(String(p),p,false,p===page));
+    if(to<pages-1){{const s=document.createElement('span');s.textContent='…';pager.append(s);}}
+    if(to<pages)pager.append(button(String(pages),pages,false,page===pages)); pager.append(button('下一页',Math.min(pages,page+1),page===pages));
+  }}
+  [symbol,source,result].forEach(el=>el.addEventListener(el===symbol?'input':'change',apply)); size.addEventListener('change',()=>{{page=1;render();}});
+  document.getElementById('resetFilters').onclick=()=>{{symbol.value='';source.value='';result.value='';size.value='20';apply();}};
+  table.addEventListener('click',event=>{{const trigger=event.target.closest('.detail-toggle');if(!trigger)return;const row=trigger.closest('.result-row'),detail=row&&row.nextElementSibling;if(!detail||!detail.classList.contains('detail-row'))return;detail.hidden=!detail.hidden;trigger.textContent=detail.hidden?'查看明细':'收起明细';}});
+  let syncingScroll=false;
+  function syncHorizontalScroll(source,target){{if(syncingScroll)return;syncingScroll=true;target.scrollLeft=source.scrollLeft;requestAnimationFrame(()=>{{syncingScroll=false;}});}}
+  topScrollbar.addEventListener('scroll',()=>syncHorizontalScroll(topScrollbar,shell));
+  shell.addEventListener('scroll',()=>syncHorizontalScroll(shell,topScrollbar));
+  filtered=allRows.slice(); render();
+}})();
+</script>
+</body></html>"""
+
+
+def _safu_overview_case_row_legacy(row: dict[str, Any]) -> str:
     return (
         "<tr>"
         f"<td><span class=\"status status-{_escape(row.get('result'))}\">{_escape(row.get('result'))}</span></td>"
@@ -1351,15 +1498,44 @@ def _safu_overview_case_row(row: dict[str, Any]) -> str:
         f"<td class=\"num\">{_overview_pair(row, 'market_volume_usd')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'last_quote')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'close_lots')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'long_vwap')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'short_vwap')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'profit_per_million')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'unrealised_eod')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'realised_eod')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'unrealised_mt')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'realised_mt')}</td>"
+        f"<td class=\"num\">{_overview_pair(row, 'swap_eod')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'volume_traded_usd')}</td>"
         f"<td class=\"num\">{_overview_pair(row, 'commission')}</td>"
         "<td>开发正在优化中，待接入</td>"
         f"<td>{_overview_diffs(row.get('diffs') or [])}</td>"
         f"<td>{_escape(row.get('message'))}</td>"
         "</tr>"
+    )
+
+
+def _safu_overview_case_row(row: dict[str, Any]) -> str:
+    symbol = str(row.get("symbol") or "")
+    source = str(row.get("source") or "")
+    result = str(row.get("result") or "")
+    metric_fields = (
+        "net_lots", "long_lots", "short_lots", "net_volume", "company_pnl",
+        "market_volume_usd", "last_quote", "close_lots", "long_vwap", "short_vwap",
+        "profit_per_million", "unrealised_eod", "realised_eod", "unrealised_mt",
+        "realised_mt", "swap_eod", "volume_traded_usd", "commission",
+    )
+    metrics = "".join(f'<td class="num">{_overview_pair(row, field)}</td>' for field in metric_fields)
+    detail = _overview_diffs(row.get("diffs") or [])
+    detail_button = '<button type="button" class="detail-toggle">查看明细</button>' if row.get("diffs") else ""
+    return (
+        f'<tr class="result-row" data-symbol="{_escape(symbol.upper())}" data-source="{_escape(source)}" data-result="{_escape(result)}">'
+        f'<td><div class="result-cell"><span class="status status-{_escape(result)}">{_escape(result)}</span>{detail_button}</div></td>'
+        f'<td>{_escape(symbol)}</td><td>{_escape(source)}</td>'
+        f'{metrics}</tr>'
+        f'<tr class="detail-row" hidden><td colspan="21"><div class="detail-content">'
+        f'<div class="detail-title"><strong>{_escape(symbol)} / {_escape(source)} · 不一致字段明细</strong>'
+        f'<span class="muted">{len(row.get("diffs") or [])} 个字段未通过</span></div>{detail}</div></td></tr>'
     )
 
 
@@ -1388,7 +1564,7 @@ def _overview_pair(row: dict[str, Any], field: str) -> str:
     )
 
 
-def _overview_diffs(diffs: list[dict[str, Any]]) -> str:
+def _overview_diffs_legacy(diffs: list[dict[str, Any]]) -> str:
     if not diffs:
         return "无"
     items = []
@@ -1403,6 +1579,25 @@ def _overview_diffs(diffs: list[dict[str, Any]]) -> str:
     if len(diffs) > 8:
         items.append(f"<div class=\"diff\"><strong>+{len(diffs) - 8}</strong></div>")
     return f"<div class=\"diffs\">{''.join(items)}</div>"
+
+
+def _overview_diffs(diffs: list[dict[str, Any]]) -> str:
+    if not diffs:
+        return '<span class="muted">无</span>'
+    items: list[str] = []
+    for diff in diffs[:8]:
+        field = str(diff.get("field") or "")
+        label = diff.get("label") or field
+        items.append(
+            '<div class="diff">'
+            f'<strong>{_escape(label)}</strong>'
+            f'<span>Safu: {_escape(_format_overview_number(diff.get("safu"), field))} / '
+            f'DB: {_escape(_format_overview_number(diff.get("db"), field))} / '
+            f'Diff: {_escape(_format_overview_number(diff.get("diff"), field))}</span></div>'
+        )
+    if len(diffs) > 8:
+        items.append(f'<div class="diff"><strong>另有 {len(diffs) - 8} 项差异</strong></div>')
+    return f'<div class="diffs">{"".join(items)}</div>'
 
 
 def _failure_row(row: dict[str, Any]) -> str:
@@ -1532,6 +1727,28 @@ def _escape(value: Any) -> str:
 
 def _safe_filename(value: str) -> str:
     return "".join(char if char.isalnum() or char in {"_", "-"} else "_" for char in value)[:120] or "latest"
+
+
+def _safu_overview_report_filename(result: dict[str, Any]) -> str:
+    dimensions = result.get("group_by_labels") or result.get("group_by") or ["symbol"]
+    if not isinstance(dimensions, list):
+        dimensions = [dimensions]
+    dimension_part = "_".join(
+        _safe_filename(str(value).strip().lower()).strip("_")
+        for value in dimensions
+        if str(value).strip()
+    ) or "symbol"
+
+    raw_time = str(result.get("finished_at") or result.get("started_at") or "").strip()
+    try:
+        report_time = datetime.fromisoformat(raw_time.replace("Z", "+00:00"))
+        if report_time.tzinfo is None:
+            report_time = report_time.replace(tzinfo=timezone.utc)
+        report_time = report_time.astimezone(timezone(timedelta(hours=8)))
+    except ValueError:
+        report_time = datetime.utcnow() + timedelta(hours=8)
+    time_part = report_time.strftime("%Y%m%d_%H%M%S")
+    return f"safu_overview_{dimension_part}_{time_part}.html"
 
 
 def _local_report_dir(module: str) -> Path:

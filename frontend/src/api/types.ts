@@ -321,6 +321,7 @@ export interface SafuTradeRecordsRun {
 
 export interface LocalReport {
   type: string;
+  filename?: string;
   path: string;
   latest_path: string;
   latest_json_path: string;
@@ -406,8 +407,10 @@ export interface SafuOverviewDiff {
   diff: number | null;
   raw_diff?: number | null;
   db_comparison_value?: number | null;
-  comparison_mode?: 'direct' | 'inverse_sign';
+  comparison_mode?: 'direct' | 'inverse_sign' | 'absolute_value';
   tolerance: number | null;
+  tolerance_mode?: 'absolute' | 'relative';
+  tolerance_ratio?: number | null;
   message: string;
 }
 
@@ -423,9 +426,14 @@ export interface SafuOverviewMetrics {
   market_volume_usd: number | null;
   last_quote: number | null;
   close_lots: number | null;
+  long_vwap: number;
+  short_vwap: number;
+  profit_per_million: number;
   unrealised_eod: number | null;
   realised_eod: number | null;
+  unrealised_mt: number | null;
   realised_mt: number | null;
+  swap_eod: number | null;
   volume_traded_usd: number | null;
   commission: number | null;
   company_pnl: number;
@@ -458,6 +466,7 @@ export interface SafuOverviewRun {
   db_source: string;
   compare_fields: string[];
   inverse_sign_compare_fields?: string[];
+  absolute_value_compare_fields?: string[];
   websocket_frame_count: number;
   parsed_frame_index: number | null;
   parsed_row_count: number;
@@ -542,6 +551,49 @@ export interface WatchListAutomationRun {
   report_steps: WatchListAutomationStep[];
   steps: WatchListAutomationStep[];
   message: string;
+}
+
+export type RateLimitScenario = 'login_ip' | 'login_email' | 'mfa_ip' | 'mfa_ticket';
+
+export interface RateLimitAttempt {
+  request_no: number;
+  phase: 'burst' | 'refill';
+  timestamp: string;
+  http_status: number;
+  business_code?: string | number | null;
+  limited: boolean;
+  account_locked?: boolean;
+  retry_after?: string | null;
+  rate_limit_limit?: string | null;
+  rate_limit_remaining?: string | null;
+  rate_limit_reset?: string | null;
+  duration_ms: number;
+  message: string;
+}
+
+export interface RateLimitSecurityRun {
+  module: 'api-rate-limit-security';
+  run_id: string;
+  scenario: RateLimitScenario;
+  scenario_name: string;
+  endpoint: string;
+  dimension: string;
+  capacity: number;
+  refill_seconds: number;
+  started_at: string;
+  finished_at: string;
+  duration_ms: number;
+  status: 'PASS' | 'FAIL';
+  burst_pass: boolean;
+  refill_pass: boolean;
+  first_limited_request?: number | null;
+  limited_request_numbers: number[];
+  burst_allowed_count: number;
+  burst_limited_count: number;
+  waited_refill_seconds: number;
+  attempts: RateLimitAttempt[];
+  summary: string;
+  setup?: Record<string, unknown>;
 }
 
 export interface AutomationDefinition {

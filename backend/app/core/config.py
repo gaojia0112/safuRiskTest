@@ -14,6 +14,8 @@ class Settings(BaseSettings):
     safurisk_storage_state_path: Path = Path("/app/.auth/safurisk-prod.json")
     safurisk_test_base_url: str = "https://mercury-test.mohicanstech.com"
     safurisk_test_storage_state_path: Path = Path("/app/.auth/storage.json")
+    safurisk_test_user: str | None = None
+    safurisk_test_password: str | None = None
     riskhub_web_base_url: str = "https://riskhub-mh.sigmarisk.com.au"
     riskhub_api_base_url: str = "https://api-mh.sigmarisk.com.au"
     riskhub_storage_state_path: Path = Path("/app/.auth/riskhub.json")

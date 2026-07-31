@@ -1,4 +1,4 @@
-import { Alert, App, Button, Card, Col, InputNumber, Row, Select, Space, Table, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, Input, InputNumber, Row, Select, Space, Table, Typography } from 'antd';
 import { BarChart3, Database, ExternalLink, GitCompareArrows, PlayCircle, Radar, RotateCcw, Save, ShieldCheck, ShieldX, Wifi } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useMemo, useState } from 'react';
@@ -8,27 +8,42 @@ import type { SafuOverviewDiff, SafuOverviewMetrics, SafuOverviewRow, SafuOvervi
 import { StatusBadge } from '../components/StatusBadge';
 import { downloadFileFromUrl } from '../utils/download';
 
-const STORAGE_KEY = 'safu-overview:last-run:v3';
-const DEFAULT_GROUP_BY = ['coreSym', 'source'];
+const DEFAULT_GROUP_BY = ['symbol', 'source'];
+const OVERVIEW_SOURCE_FILTER_OPTIONS = [
+  { label: '全部', value: 'ALL' },
+  { label: 'MT4 LIVE', value: 'MT4Live' },
+  { label: 'MT5 LIVE', value: 'MT5Live' },
+];
 
 type SafuOverviewView = 'overview' | 'report';
+let latestSafuOverviewResult: SafuOverviewRun | null = null;
 
 export default function SafuOverview({ view = 'overview' }: { view?: SafuOverviewView }) {
   const { message } = App.useApp();
-  const [result, setResult] = useState<SafuOverviewRun | null>(() => loadStoredResult());
+  const [result, setResult] = useState<SafuOverviewRun | null>(() => {
+    discardLegacyStoredResults();
+    return latestSafuOverviewResult;
+  });
   const [loading, setLoading] = useState(false);
   const [savingReport, setSavingReport] = useState(false);
   const [timeoutSeconds, setTimeoutSeconds] = useState(25);
   const [sourceFilter, setSourceFilter] = useState('ALL');
   const [groupBy, setGroupBy] = useState<string[]>(DEFAULT_GROUP_BY);
-  const failedRows = useMemo(() => result?.rows.filter((row) => row.result !== 'PASS') ?? [], [result]);
+  const [symbolQuery, setSymbolQuery] = useState('');
+  const [resultSourceFilter, setResultSourceFilter] = useState('ALL');
+  const filteredRows = useMemo(
+    () => filterOverviewRows(result?.rows ?? [], symbolQuery, resultSourceFilter),
+    [result, symbolQuery, resultSourceFilter],
+  );
 
   const run = async () => {
+    latestSafuOverviewResult = null;
+    setResult(null);
     setLoading(true);
     try {
       const next = await api.runSafuOverview(timeoutSeconds, sourceFilter, groupBy);
+      latestSafuOverviewResult = next;
       setResult(next);
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
       if (next.status === 'PASS') {
         message.success('Safu Overview 对比通过');
       } else if (next.status === 'ERROR') {
@@ -44,20 +59,19 @@ export default function SafuOverview({ view = 'overview' }: { view?: SafuOvervie
   };
 
   const clearResult = () => {
+    latestSafuOverviewResult = null;
     setResult(null);
-    sessionStorage.removeItem(STORAGE_KEY);
   };
 
   const saveReport = async () => {
     if (!result) return;
     setSavingReport(true);
     try {
-      const filename = `safu-overview-report-${result.run_id}.html`;
       const saved = await api.saveSafuOverviewReport(result);
       const next = { ...result, ...saved };
+      latestSafuOverviewResult = next;
       setResult(next);
-      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-      downloadFileFromUrl(saved.download_url, filename);
+      downloadFileFromUrl(saved.download_url, saved.local_report.filename || 'safu_overview_report.html');
       message.success('Safu Overview 报告已保存到本地');
     } catch (error) {
       message.error(error instanceof Error ? error.message : '保存本地报告失败');
@@ -68,7 +82,7 @@ export default function SafuOverview({ view = 'overview' }: { view?: SafuOvervie
 
   if (view === 'report') {
     return (
-      <Space direction="vertical" size={18} className="page safu-overview-page">
+      <Space direction="vertical" size={10} className="page safu-overview-page safu-overview-report-view">
         <div className="page-heading">
           <div>
             <div className="page-kicker">
@@ -94,7 +108,7 @@ export default function SafuOverview({ view = 'overview' }: { view?: SafuOvervie
         </div>
 
         {result ? (
-          <SafuOverviewReport result={result} failedRows={failedRows} />
+          <SafuOverviewReport result={result} />
         ) : (
           <Card className="data-card">
             <div className="empty-state">
@@ -152,11 +166,12 @@ export default function SafuOverview({ view = 'overview' }: { view?: SafuOvervie
             <Select
               mode="multiple"
               value={groupBy}
-              onChange={(value) => setGroupBy(value.includes('coreSym') ? value : ['coreSym', ...value])}
+              onChange={(value) => setGroupBy(value.some((dimension) => dimension === 'symbol' || dimension === 'coreSym') ? value : ['symbol', ...value])}
               disabled={loading}
               popupMatchSelectWidth={false}
               style={{ minWidth: 220 }}
               options={[
+                { label: 'Symbol', value: 'symbol' },
                 { label: 'Coresym', value: 'coreSym' },
                 { label: 'Source', value: 'source' },
               ]}
@@ -197,7 +212,31 @@ export default function SafuOverview({ view = 'overview' }: { view?: SafuOvervie
                 <span>每个 Symbol 一行，字段内同时展示 Safu WebSocket 值与 DB 值。</span>
               </div>
             </div>
-            <OverviewTable rows={result.rows} loading={loading} />
+            <div style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+              <span className="form-label">Source</span>
+              <Select
+                value={resultSourceFilter}
+                onChange={setResultSourceFilter}
+                style={{ width: 130 }}
+                options={OVERVIEW_SOURCE_FILTER_OPTIONS}
+              />
+              <span className="form-label">Symbol</span>
+              <Input.Search
+                allowClear
+                value={symbolQuery}
+                onChange={(event) => setSymbolQuery(event.target.value)}
+                placeholder="输入 Symbol，例如 XAUUSD"
+                style={{ width: 280 }}
+              />
+              <Typography.Text type="secondary">
+                {filteredRows.length} / {result.rows.length}
+              </Typography.Text>
+            </div>
+            {filteredRows.length ? (
+              <OverviewTable rows={filteredRows} loading={loading} />
+            ) : (
+              <div className="empty-state compact-empty">没有匹配的 Symbol</div>
+            )}
           </Card>
 
           {result.status === 'ERROR' && result.frame_samples?.length ? (
@@ -240,10 +279,17 @@ export default function SafuOverview({ view = 'overview' }: { view?: SafuOvervie
   );
 }
 
-function SafuOverviewReport({ result, failedRows }: { result: SafuOverviewRun; failedRows: SafuOverviewRow[] }) {
+function SafuOverviewReport({ result }: { result: SafuOverviewRun }) {
+  const [reportSourceFilter, setReportSourceFilter] = useState('ALL');
+  const [reportSymbolQuery, setReportSymbolQuery] = useState('');
   const total = result.rows.length;
   const passRate = total ? Math.round((result.pass_rows / total) * 100) : 0;
   const verdictTone = result.status === 'PASS' ? 'pass' : result.status === 'ERROR' ? 'warn' : 'fail';
+  const sortedRows = filterOverviewRows(result.rows, reportSymbolQuery, reportSourceFilter).sort((left, right) => {
+    const leftRank = left.result === 'PASS' ? 1 : 0;
+    const rightRank = right.result === 'PASS' ? 1 : 0;
+    return leftRank - rightRank;
+  });
 
   return (
     <div className="allure-report-page">
@@ -265,17 +311,11 @@ function SafuOverviewReport({ result, failedRows }: { result: SafuOverviewRun; f
         </div>
         <div className="allure-meta-grid">
           <Info label="Run" value={result.run_id} />
-          <Info label="页面" value={result.page_url} />
           <Info label="WebSocket 帧" value={result.websocket_frame_count} />
           <Info label="参与行数" value={result.parsed_row_count} />
-          <Info label="WebSocket解析" value={result.websocket_parsed_row_count ?? '-'} />
           <Info label="Source" value={sourceLabel(result.source_filter)} />
           <Info label="查询维度" value={(result.group_by_labels || result.group_by || []).join(' + ') || '-'} />
-          <Info label="DB" value={result.db_source} />
-          <Info label="字段" value={result.compare_fields.join(', ')} />
-          <Info label="Safu 无数据跳过" value={result.skipped_safu_missing_count ?? 0} />
-          <Info label="MT5 无交易跳过" value={result.skipped_mt5_no_trade_count ?? 0} />
-          <Info label="本地报告" value={result.local_report?.latest_path || '未保存'} />
+          <Info label="耗时" value={`${result.duration_ms}ms`} />
         </div>
       </Card>
 
@@ -287,26 +327,35 @@ function SafuOverviewReport({ result, failedRows }: { result: SafuOverviewRun; f
         <AllureMetric label="DB Symbols" value={result.db_symbol_count} caption={result.source_filter === 'ALL' ? 'MT4 + MT5' : result.source_filter} />
       </div>
 
-      <Card className="allure-panel">
-        <div className="allure-panel-head">
-          <div>
-            <h3>Test Cases</h3>
-            <span>每一行代表一个 symbol 的 Overview 聚合值与数据库聚合值对比</span>
-          </div>
-          <StatusBadge status={result.status} />
-        </div>
-        <OverviewTable rows={result.rows} />
-      </Card>
+      <LastQuoteToleranceReport />
 
       <Card className="allure-panel">
         <div className="allure-panel-head">
           <div>
-            <h3>Failure Details</h3>
-            <span>仅展示未通过的 symbol</span>
+            <h3>Test Cases</h3>
+            <span>每一行代表一个 Symbol 的 Overview 与数据库聚合值对比；失败数据排在前面，成功数据排在后面。</span>
           </div>
-          <StatusBadge status={failedRows.length ? 'FAIL' : 'PASS'} />
+          <StatusBadge status={result.status} />
         </div>
-        {failedRows.length ? <OverviewTable rows={failedRows} pageSize={8} /> : <div className="empty-state compact-empty">暂无失败明细</div>}
+        <div className="overview-report-toolbar">
+          <span className="form-label">Source</span>
+          <Select
+            value={reportSourceFilter}
+            onChange={setReportSourceFilter}
+            style={{ width: 140 }}
+            options={OVERVIEW_SOURCE_FILTER_OPTIONS}
+          />
+          <span className="form-label">Symbol</span>
+          <Input.Search
+            allowClear
+            value={reportSymbolQuery}
+            onChange={(event) => setReportSymbolQuery(event.target.value)}
+            placeholder="输入 Symbol，例如 XAUUSD"
+            style={{ width: 240 }}
+          />
+          <Typography.Text type="secondary">{sortedRows.length} / {result.rows.length}</Typography.Text>
+        </div>
+        <OverviewTable rows={sortedRows} pageSize={20} />
       </Card>
     </div>
   );
@@ -363,7 +412,7 @@ function MetricCard({
   );
 }
 
-function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOverviewRow[]; loading?: boolean; pageSize?: number }) {
+function OverviewTable({ rows, loading = false, pageSize = 20 }: { rows: SafuOverviewRow[]; loading?: boolean; pageSize?: number }) {
   return (
     <div className="table-wrap safu-overview-table">
       <Table
@@ -371,7 +420,7 @@ function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOve
         loading={loading}
         dataSource={rows}
         tableLayout="fixed"
-        scroll={{ x: 2420 }}
+        scroll={{ x: 3090, y: 'calc(100vh - 350px)' }}
         rowClassName={(row) => (row.result === 'PASS' ? 'overview-row-pass' : 'overview-row-fail')}
         pagination={{
           total: rows.length,
@@ -396,9 +445,14 @@ function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOve
           { title: 'MARKET VOLUME USD', width: 155, align: 'right' as const, render: (_value, row) => metricPair(row, 'market_volume_usd') },
           { title: 'LAST QUOTE', width: 125, align: 'right' as const, render: (_value, row) => metricPair(row, 'last_quote') },
           { title: 'CLOSE LOTS', width: 120, align: 'right' as const, render: (_value, row) => metricPair(row, 'close_lots') },
+          { title: 'LONG VWAP', width: 130, align: 'right' as const, render: (_value, row) => metricPair(row, 'long_vwap') },
+          { title: 'SHORT VWAP', width: 130, align: 'right' as const, render: (_value, row) => metricPair(row, 'short_vwap') },
+          { title: 'PROFIT PER MILLION', width: 160, align: 'right' as const, render: (_value, row) => metricPair(row, 'profit_per_million') },
           { title: 'UNREALISED EOD', width: 145, align: 'right' as const, render: (_value, row) => metricPair(row, 'unrealised_eod') },
           { title: 'REALISED EOD', width: 140, align: 'right' as const, render: (_value, row) => metricPair(row, 'realised_eod') },
+          { title: 'UNREALISED MT', width: 145, align: 'right' as const, render: (_value, row) => metricPair(row, 'unrealised_mt') },
           { title: 'REALISED MT', width: 130, align: 'right' as const, render: (_value, row) => metricPair(row, 'realised_mt') },
+          { title: 'SWAP EOD', width: 130, align: 'right' as const, render: (_value, row) => metricPair(row, 'swap_eod') },
           { title: 'VOLUME TRADED USD', width: 155, align: 'right' as const, render: (_value, row) => metricPair(row, 'volume_traded_usd') },
           { title: 'COMMISSION', width: 135, align: 'right' as const, render: (_value, row) => metricPair(row, 'commission') },
           { title: 'REBATE', width: 150, render: () => <span className="overview-pending-field">开发正在优化中，待接入</span> },
@@ -409,8 +463,11 @@ function OverviewTable({ rows, loading = false, pageSize = 12 }: { rows: SafuOve
   );
 }
 
-function metricPair(row: SafuOverviewRow, field: keyof Pick<SafuOverviewMetrics, 'net_lots' | 'long_lots' | 'short_lots' | 'net_volume' | 'market_volume_usd' | 'last_quote' | 'close_lots' | 'unrealised_eod' | 'realised_eod' | 'realised_mt' | 'volume_traded_usd' | 'commission' | 'company_pnl'>) {
-  const valueFormatter = field === 'realised_mt' || field === 'volume_traded_usd' || field === 'commission' ? fixedTwoDecimalCell : numberCell;
+function metricPair(row: SafuOverviewRow, field: keyof Pick<SafuOverviewMetrics, 'net_lots' | 'long_lots' | 'short_lots' | 'net_volume' | 'market_volume_usd' | 'last_quote' | 'close_lots' | 'long_vwap' | 'short_vwap' | 'profit_per_million' | 'unrealised_eod' | 'realised_eod' | 'unrealised_mt' | 'realised_mt' | 'swap_eod' | 'volume_traded_usd' | 'commission' | 'company_pnl'>) {
+  const valueFormatter = [
+    'market_volume_usd', 'last_quote', 'long_vwap', 'short_vwap', 'profit_per_million',
+    'unrealised_eod', 'realised_eod', 'unrealised_mt', 'realised_mt', 'swap_eod', 'volume_traded_usd', 'commission', 'company_pnl',
+  ].includes(field) ? fixedTwoDecimalCell : numberCell;
   return (
     <ComparePair
       leftLabel="Safu"
@@ -420,6 +477,25 @@ function metricPair(row: SafuOverviewRow, field: keyof Pick<SafuOverviewMetrics,
       mismatch={hasDiff(row, field)}
       valueFormatter={valueFormatter}
     />
+  );
+}
+
+function LastQuoteToleranceReport() {
+  return (
+    <Card className="allure-panel">
+      <div className="allure-panel-head">
+        <div>
+          <h3>LAST QUOTE 容差说明</h3>
+          <span>用于说明实时行情字段的测试允许偏差，不额外生成逐 Symbol 对比数据。</span>
+        </div>
+      </div>
+      <Alert
+        type="info"
+        showIcon
+        message="容差范围：DB Last Quote 的 ±0.05%（±5 bps）"
+        description="LAST QUOTE 为实时变动行情，Safu WebSocket 与数据库的采集时刻不同，允许两者存在不超过 DB Last Quote 绝对值 0.05% 的偏差；为避免接近 0 的报价容差为 0，最小绝对容差为 0.000001。超出该范围时判定为失败。"
+      />
+    </Card>
   );
 }
 
@@ -473,8 +549,8 @@ function DiffDetails({ row }: { row: SafuOverviewRow }) {
                 <td className="num fail-value">{overviewDiffNumberCell(diff.safu, diff)}</td>
                 <td className="num fail-value">{overviewDiffNumberCell(diff.db, diff)}</td>
                 <td className="num fail-value">{overviewDiffNumberCell(diff.diff, diff)}</td>
-                <td className="num">{numberCell(diff.tolerance)}</td>
-                <td>{diff.comparison_mode === 'inverse_sign' ? '反向比较' : '直接比较'}</td>
+                <td className="num">{overviewToleranceCell(diff)}</td>
+                <td>{diff.comparison_mode === 'inverse_sign' ? '反向比较' : diff.comparison_mode === 'absolute_value' ? '绝对值比较' : '直接比较'}</td>
                 <td>{diff.message}</td>
               </tr>
             ))}
@@ -498,7 +574,10 @@ function ComparisonSummary({ row }: { row: SafuOverviewRow }) {
 const OVERVIEW_FIELD_LABELS: Record<string, string> = {
   net_lots: 'NET LOTS', long_lots: 'LONG LOTS', short_lots: 'SHORT LOTS', net_volume: 'NET VOLUME',
   company_pnl: 'COMPANY P&L', market_volume_usd: 'MARKET VOLUME USD', last_quote: 'LAST QUOTE', close_lots: 'CLOSE LOTS',
-  unrealised_eod: 'UNREALISED EOD', realised_eod: 'REALISED EOD', realised_mt: 'REALISED MT', volume_traded_usd: 'VOLUME TRADED USD',
+  long_vwap: 'LONG VWAP',
+  short_vwap: 'SHORT VWAP',
+  profit_per_million: 'PROFIT PER MILLION',
+  unrealised_eod: 'UNREALISED EOD', realised_eod: 'REALISED EOD', unrealised_mt: 'UNREALISED MT', realised_mt: 'REALISED MT', swap_eod: 'SWAP EOD', volume_traded_usd: 'VOLUME TRADED USD',
   commission: 'COMMISSION',
 };
 
@@ -554,6 +633,13 @@ function overviewDiffNumberCell(value: unknown, diff: Pick<SafuOverviewDiff, 'fi
   return diff.field === 'realised_mt' || diff.field === 'volume_traded_usd' ? fixedTwoDecimalCell(value) : numberCell(value);
 }
 
+function overviewToleranceCell(diff: Pick<SafuOverviewDiff, 'tolerance' | 'tolerance_mode' | 'tolerance_ratio'>) {
+  if (diff.tolerance_mode === 'relative' && diff.tolerance_ratio) {
+    return `${numberCell(diff.tolerance)} (${numberCell(diff.tolerance_ratio * 10_000)} bps)`;
+  }
+  return numberCell(diff.tolerance);
+}
+
 function sourceLabel(value: unknown) {
   const raw = String(value || 'ALL');
   if (raw === 'MT4Live') return 'MT4Live';
@@ -567,16 +653,25 @@ function textCell(value: unknown) {
   return String(value);
 }
 
-function loadStoredResult(): SafuOverviewRun | null {
+function filterRowsBySymbol(rows: SafuOverviewRow[], query: string) {
+  const normalized = query.trim().toUpperCase();
+  if (!normalized) return rows;
+  return rows.filter((row) => String(row.symbol || '').toUpperCase().includes(normalized));
+}
+
+function filterOverviewRows(rows: SafuOverviewRow[], symbolQuery: string, sourceFilter: string) {
+  const bySymbol = filterRowsBySymbol(rows, symbolQuery);
+  if (sourceFilter === 'ALL') return bySymbol;
+  const expected = sourceFilter.toUpperCase().replace(/\s+/g, '');
+  return bySymbol.filter((row) => String(row.source || '').toUpperCase().replace(/\s+/g, '') === expected);
+}
+
+function discardLegacyStoredResults() {
   try {
-    const raw = sessionStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<SafuOverviewRun>;
-    if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.rows)) return null;
-    const compareFields = Array.isArray(parsed.compare_fields) ? parsed.compare_fields : [];
-    if (!compareFields.includes('MARKET VOLUME USD') || !compareFields.includes('LAST QUOTE') || !compareFields.includes('CLOSE LOTS')) return null;
-    return parsed as SafuOverviewRun;
+    Object.keys(sessionStorage)
+      .filter((key) => key.startsWith('safu-overview:last-run:'))
+      .forEach((key) => sessionStorage.removeItem(key));
   } catch {
-    return null;
+    // Storage may be disabled by browser policy. Overview does not depend on it.
   }
 }
