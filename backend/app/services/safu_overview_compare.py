@@ -28,7 +28,7 @@ from app.services.target_resolver import _SafuriskSyncClient, _extract_rows, _ra
 
 
 COMPARE_FIELDS = ["net_lots", "long_lots", "short_lots", "net_volume", "market_volume_usd", "last_quote", "close_lots", "long_vwap", "short_vwap", "profit_per_million", "unrealised_eod", "realised_eod", "unrealised_mt", "realised_mt", "swap_eod", "volume_traded_usd", "commission", "company_pnl"]
-INVERSE_SIGN_COMPARE_FIELDS = {"market_volume_usd", "long_vwap", "short_vwap", "profit_per_million", "unrealised_eod", "realised_eod", "unrealised_mt", "realised_mt", "swap_eod", "commission", "company_pnl"}
+INVERSE_SIGN_COMPARE_FIELDS = {"market_volume_usd", "long_vwap", "short_vwap", "profit_per_million", "unrealised_eod", "realised_eod", "unrealised_mt", "realised_mt", "swap_eod", "volume_traded_usd", "commission", "company_pnl"}
 ABSOLUTE_VALUE_COMPARE_FIELDS = {"net_lots", "net_volume"}
 FIELD_LABELS = {
     "net_lots": "NET LOTS",
@@ -71,6 +71,12 @@ FIELD_TOLERANCES = {
     "company_pnl": 0.01,
 }
 FIELD_RELATIVE_TOLERANCES = {
+    # Financial aggregates are sampled from Safu and DB at different instants.
+    # Compare them in Safu company perspective and allow a 5% relative drift.
+    "market_volume_usd": 0.05,
+    "profit_per_million": 0.05,
+    "swap_eod": 0.05,
+    "volume_traded_usd": 0.05,
     # WebSocket and DB ticks are sampled at slightly different instants.
     # Five basis points keeps the threshold proportional across asset classes.
     "last_quote": 0.0005,
